@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Spellhand</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700;900&family=Nunito:wght@500;700;800&display=swap" rel="stylesheet" />
+  </head>
+  <body>
+    <canvas id="game"></canvas>
+    <canvas id="runes"></canvas>
+
+    <div id="hud">
+      <div id="topbar">
+        <div class="hp"><div id="hpFill"></div><span>♥ <b id="hpText">100</b></span></div>
+        <div class="stat"><span class="k">Score</span><b id="score">0</b></div>
+        <div class="stat"><span class="k">Kills</span><b id="kills">0</b></div>
+        <div class="stat" title="Pieces of the world destroyed"><span class="k">Rubble</span><b id="rubble">0</b></div>
+        <div class="stat"><b id="wave">Round 1/3 · 0/8</b></div>
+      </div>
+
+      <div id="reticle"><div class="charge"></div><div class="ring"></div><div class="x"></div></div>
+      <div id="popups"></div>
+      <div id="combo"></div>
+      <div id="toast"></div>
+      <div id="lockHint" class="hidden">Click to look around</div>
+
+      <div id="elements">
+        <div class="element" data-element="fire"><span>🔥</span><small>1</small></div>
+        <div class="element" data-element="ice"><span>❄️</span><small>2</small></div>
+        <div class="element" data-element="water"><span>💧</span><small>3</small></div>
+        <div class="element" data-element="wind"><span>🌪️</span><small>4</small></div>
+      </div>
+      <div id="spellbar">
+        <div class="spell" data-spell="bolt"><div class="icon"></div><div class="name"></div><div class="how"></div></div>
+        <div class="spell" data-spell="strike"><div class="icon"></div><div class="name"></div><div class="how"></div></div>
+        <div class="spell" data-spell="orb"><div class="icon"></div><div class="name"></div><div class="how"></div></div>
+        <div class="spell rune" data-spell="runeA"><div class="icon"></div><div class="name"></div><div class="how"></div></div>
+        <div class="spell rune" data-spell="runeB"><div class="icon"></div><div class="name"></div><div class="how"></div></div>
+      </div>
+      <div id="hint"></div>
+
+      <div id="cam" class="hidden">
+        <video id="camVideo" playsinline muted></video>
+        <canvas id="camOverlay"></canvas>
+        <div id="gestureLabel">Show your hand to the camera</div>
+      </div>
+    </div>
+
+    <div id="vignette"></div>
+
+    <div id="menu" class="overlay">
+      <div class="panel">
+        <h1>Spellhand</h1>
+        <p class="tag">Gloomlings are pouring out of the old portal.<br />Defend the floating isle with nothing but your hands. Try not to level the village… or do.</p>
+        <div class="guide">
+          <div><span>⌨️</span><b>WASD</b><small>Walk · Shift sprint</small></div>
+          <div><span>☝️</span><b>Point</b><small>Element bolt</small></div>
+          <div><span>✌️</span><b>Peace sign</b><small>Element strike on the circle</small></div>
+          <div><span>✊</span><b>Fist → open</b><small>Big spell</small></div>
+          <div><span>🖐</span><b>3 fingers</b><small>Next element: 🔥❄️💧🌪️</small></div>
+          <div><span>🤏</span><b>Pinch &amp; draw</b><small>◯ △ ⚡ 〰 runes — each element has 2</small></div>
+          <div><span>📖</span><b>Spell bar</b><small>Shows the current element's spells</small></div>
+          <div><span>🎯</span><b>C key</b><small>Re-centre your hand · G graphics · M music</small></div>
+        </div>
+        <div class="buttons">
+          <button id="btnCamera" class="primary">🖐 Play with hand camera</button>
+          <button id="btnMouse">🖱 Play with mouse</button>
+        </div>
+        <div id="quality" class="quality">
+          <span>🎨 Graphics</span>
+          <button data-q="auto">Auto</button>
+          <button data-q="low">Low</button>
+          <button data-q="medium">Medium</button>
+          <button data-q="high">High</button>
+          <button id="btnMusic" class="on">🎵 Music: On</button>
+        </div>
+        <p id="menuStatus" class="status">Your camera video stays on your device. Only your hand position is used.</p>
+      </div>
+    </div>
+
+    <div id="calib" class="overlay hidden">
+      <div class="panel">
+        <h2>Find your comfortable spot</h2>
+        <p class="tag">Hold your <b>open hand</b> wherever it feels natural — for most right-handed players that's beside the right side of your face.<br />That spot becomes the centre: no turning, aiming straight ahead.</p>
+        <div class="restart wide"><div id="calibFill"></div></div>
+        <p id="calibText" class="status">Show your hand to the camera</p>
+        <div class="buttons"><button id="btnSkipCalib">Skip (use last setting)</button></div>
+        <p class="status">You can re-centre any time during play with the <b>C</b> key.</p>
+      </div>
+    </div>
+
+    <div id="gameover" class="overlay hidden">
+      <div class="panel">
+        <h1>The isle has fallen</h1>
+        <p id="overText" class="tag"></p>
+        <div class="buttons"><button id="btnRetry" class="primary">Play again</button></div>
+        <p class="status">…or hold an open palm ✋ to restart</p>
+        <div class="restart"><div id="restartProgress"></div></div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

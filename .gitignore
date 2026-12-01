@@ -1,0 +1,9 @@
+node_modules
+dist
+# Copied from node_modules by `npm install` (scripts/copy-mediapipe-wasm.mjs)
+public/mediapipe
+# Netlify CLI link to the author's site
+.netlify
+.claude/settings.local.json
+.DS_Store
+*.log
