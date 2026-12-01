@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { heightAt, WATER_LEVEL, WORLD_R } from './terrain';
 import type { ParticleSystem } from './particles';
 import { frozenCaseGeo, makeIceMaterial, shards } from './fxkit';
+import { buildLook, SKINS, type Look, type SkinInfo } from './monsters';
+import type { SkinId } from './biomes';
 
 export type EnemyKind = 'blob' | 'wisp' | 'brute';
 /** What kind of damage hit a monster; elements interact with status effects. */
@@ -19,6 +21,14 @@ interface Stats {
   burst: number;
   /** Notices the player within this distance (m) and starts chasing. */
   sight: number;
+}
+
+export interface SpawnOptions {
+  skin?: SkinId;
+  hpMul?: number;
+  dmgMul?: number;
+  speedMul?: number;
+  coins?: number;
 }
 
 /** Tweak these to rebalance the game. */
@@ -49,14 +59,6 @@ export const STATUS = {
   fallDamage: 1.5, // landing hard after being flung by a tornado
 };
 
-const bodyGeo = new THREE.IcosahedronGeometry(0.75, 1);
-const eyeGeo = new THREE.SphereGeometry(0.1, 8, 6);
-const eyeMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 0.9, 2.8) });
-const hornGeo = new THREE.ConeGeometry(0.15, 0.55, 5);
-const hornMat = new THREE.MeshStandardMaterial({ color: 0xe8dcc8, flatShading: true });
-const wispCoreGeo = new THREE.IcosahedronGeometry(0.28, 1);
-const wispCoreMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.5, 3.2, 2.2) });
-const wispShellGeo = new THREE.IcosahedronGeometry(0.55, 0);
 const iceGeo = frozenCaseGeo;
 const iceMat = makeIceMaterial(0xcff3ff, 0.5);
 iceMat.depthWrite = false;
@@ -70,7 +72,9 @@ const easeOutBack = (t: number) => 1 + 2.7 * Math.pow(t - 1, 3) + 1.7 * Math.pow
 /** "Gloomlings": the little shadow creatures pouring out of the portal. */
 export class Enemy {
   readonly group = new THREE.Group();
-  readonly body: THREE.Mesh;
+  readonly body: THREE.Object3D;
+  readonly skin: SkinId;
+  readonly maxHp: number;
   readonly center = new THREE.Vector3();
   readonly stats: Stats;
   hp: number;
@@ -115,42 +119,31 @@ export class Enemy {
   private grow = 0;
   private faceX = 0;
   private faceZ = 0;
+  readonly look: Look;
+  readonly skinInfo: SkinInfo;
+  /** Damage dealt when it reaches you. */
+  readonly damage: number;
+  /** Coins it drops. */
+  readonly coins: number;
 
   constructor(
     readonly kind: EnemyKind,
     pos: THREE.Vector3,
-    speedMul: number,
+    o: SpawnOptions,
   ) {
     const s = (this.stats = ENEMY_STATS[kind]);
-    this.hp = s.hp;
-    this.speed = s.speed * speedMul;
-    this.baseColor = new THREE.Color(s.color);
-    this.baseEmissive = new THREE.Color(s.emissive);
-    this.mat = new THREE.MeshStandardMaterial({
-      color: s.color, emissive: s.emissive, roughness: 0.5, flatShading: true,
-      transparent: kind === 'wisp', opacity: kind === 'wisp' ? 0.6 : 1,
-    });
-
-    if (kind === 'wisp') {
-      this.body = new THREE.Mesh(wispShellGeo, this.mat);
-      this.body.add(new THREE.Mesh(wispCoreGeo, wispCoreMat));
-      this.bodyY = 0;
-    } else {
-      this.body = new THREE.Mesh(bodyGeo, this.mat);
-      this.body.castShadow = true;
-      this.bodyY = 0.72;
-      for (const sx of [-1, 1]) {
-        const eye = new THREE.Mesh(eyeGeo, eyeMat);
-        eye.position.set(sx * 0.24, 0.15, 0.64);
-        this.body.add(eye);
-        if (kind === 'brute') {
-          const horn = new THREE.Mesh(hornGeo, hornMat);
-          horn.position.set(sx * 0.4, 0.68, 0.1);
-          horn.rotation.z = -sx * 0.5;
-          this.body.add(horn);
-        }
-      }
-    }
+    this.skin = o.skin ?? (kind === 'blob' ? 'gloomling' : kind);
+    this.skinInfo = SKINS[this.skin];
+    this.hp = this.maxHp = s.hp * (o.hpMul ?? 1);
+    this.damage = s.damage * (o.dmgMul ?? 1);
+    this.coins = o.coins ?? 0;
+    this.speed = s.speed * (o.speedMul ?? 1);
+    this.look = buildLook(this.skin, kind);
+    this.mat = this.look.mat;
+    this.body = this.look.body;
+    this.baseColor = this.mat.color.clone();
+    this.baseEmissive = this.mat.emissive.clone();
+    this.bodyY = this.look.bodyY;
     this.body.position.y = this.bodyY;
     this.ice = new THREE.Mesh(iceGeo, iceMat);
     this.ice.visible = false;
@@ -258,12 +251,15 @@ export class Enemy {
     }
 
     const g = heightAt(p.x, p.z);
+    this.look.animate(this.t, frozen ? 0 : this.moving ? (this.chasing ? 1 : 0.5) : 0);
+    if (frozen && this.mat.userData.uniforms) this.mat.userData.uniforms.uTime.value = this.t;
+    else if (this.mat.userData.uniforms) this.mat.userData.uniforms.uTime.value = this.t;
     if (this.kind === 'wisp') {
       p.y = g + 2.4 + this.airY + (frozen ? 0 : Math.sin(this.t * 2.3 + this.phase) * 0.45);
-      if (!frozen) {
+      if (!frozen && (this.skin === 'wisp' || this.skin === 'emberwisp')) {
         this.body.rotation.y += dt * 2;
         this.body.rotation.x += dt * 1.3;
-      }
+      } else if (!frozen) this.body.rotation.y = Math.sin(this.t * 0.8) * 0.3;
     } else {
       p.y = g + this.airY;
       if (!frozen && this.airY <= 0) {
@@ -308,7 +304,7 @@ export class Enemy {
   }
 
   dispose() {
-    this.mat.dispose();
+    this.look.dispose();
   }
 }
 
@@ -330,12 +326,15 @@ export class EnemySystem {
     private readonly mist: ParticleSystem,
   ) {}
 
-  spawn(kind: EnemyKind, pos: THREE.Vector3, speedMul = 1) {
-    const e = new Enemy(kind, pos, speedMul);
+  /** Your damage multiplier (hand + Power upgrade). */
+  powerMul = 1;
+
+  spawn(kind: EnemyKind, pos: THREE.Vector3, o: SpawnOptions = {}) {
+    const e = new Enemy(kind, pos, o);
     this.scene.add(e.group);
     this.list.push(e);
     this.particles.emit(pos.clone().setY(pos.y + 1), {
-      count: 30, color: 0xb04dff, color2: 0x3a0a6a, intensity: 2.5, speed: 3, life: 0.8, size: 0.35, gravity: -1,
+      count: 30, color: e.skinInfo.spawn, color2: 0x3a0a6a, intensity: 2.5, speed: 3, life: 0.8, size: 0.35, gravity: -1,
     });
     this.mist.emit(pos.clone().setY(pos.y + 0.6), { count: 6, color: 0x3a1f52, alpha: 0.6, speed: 1, life: 1.6, size: 1.2, grow: 1.5, gravity: -0.4 });
     return e;
@@ -344,6 +343,11 @@ export class EnemySystem {
   // ------------------------------------------------------------ status effects
   freeze(e: Enemy, seconds: number) {
     if (!e.alive) return;
+    if (e.skinInfo.noFreeze) {
+      // Frost creatures shrug it off (and take only a little ice damage)
+      seconds *= 0.25;
+      if (seconds < 1) return;
+    }
     if (e.frozen <= 0) {
       this.mist.emit(e.center, { count: 14, color: 0xe6f8ff, alpha: 0.7, speed: 2, life: 1, size: 0.6, grow: 1.5 });
       this.particles.emit(e.center, { count: 24, color: 0xffffff, color2: 0x9fe6ff, intensity: 1.8, speed: 3, life: 0.6, size: 0.08, posJitter: e.radius * 1.5 });
@@ -354,6 +358,7 @@ export class EnemySystem {
   }
   /** One ice hit: builds up chill until the monster freezes (instantly if it's wet). */
   chill(e: Enemy, amount: number) {
+    if (e.skinInfo.noFreeze) return;
     if (e.wet > 0) return this.freeze(e, 4.5);
     e.chill += amount;
     e.chillT = 0;
@@ -372,7 +377,7 @@ export class EnemySystem {
       this.mist.emit(e.center, { count: 14, color: 0xf2f2f2, alpha: 0.6, speed: 1.5, life: 1.2, size: 0.8, grow: 2, gravity: -1 });
       return;
     }
-    if (e.wet > 0) return;
+    if (e.wet > 0 || e.skinInfo.noBurn) return;
     e.burn = Math.max(e.burn, seconds);
   }
   /** Shove a monster. Positive y throws it into the air. */
@@ -436,9 +441,7 @@ export class EnemySystem {
       }
       if (e.wet > 0 && Math.random() < 0.25) this.mist.emit(e.center, { count: 1, color: 0x7ec8ff, alpha: 0.8, speed: 0.3, life: 0.6, size: 0.12, gravity: 9, posJitter: e.radius, grow: 0 });
       if (e.frozen > 0 && Math.random() < 0.08) this.particles.emit(e.center, { count: 1, color: 0xd8f6ff, intensity: 1.6, speed: 0.4, life: 0.8, size: 0.1, posJitter: e.radius * 1.4 });
-      if (e.kind === 'wisp' && e.frozen <= 0 && Math.random() < 0.6) {
-        this.particles.emit(e.center, { count: 1, color: 0x6ff7d0, intensity: 2, speed: 0.3, life: 0.6, size: 0.25 });
-      }
+      if (e.frozen <= 0) this.trailFx(e);
       const d = Math.hypot(e.group.position.x - player.x, e.group.position.z - player.z);
       if (e.chasing && e.frozen <= 0 && e.airY <= 0 && d < 1.8 + e.radius * 0.5) {
         this.burst(e, 0xff4d6d);
@@ -448,10 +451,46 @@ export class EnemySystem {
     }
   }
 
+  /** Each kind of monster leaves its own wake: sparks, snow, flames, shadow. */
+  private trailFx(e: Enemy) {
+    const r = Math.random();
+    switch (e.skin) {
+      case 'wisp':
+        if (r < 0.6) this.particles.emit(e.center, { count: 1, color: 0x6ff7d0, intensity: 2, speed: 0.3, life: 0.6, size: 0.25 });
+        break;
+      case 'icewraith':
+        if (r < 0.5) this.particles.emit(e.center, { count: 1, color: 0xe6f8ff, color2: 0x8fd8ff, intensity: 1.8, speed: 0.4, life: 1.0, size: 0.12, gravity: 1.5, posJitter: 0.4 });
+        if (r < 0.08) this.mist.emit(e.center, { count: 1, color: 0xeaf6ff, alpha: 0.35, speed: 0.2, life: 1.4, size: 0.8, grow: 1.5, gravity: 0.3 });
+        break;
+      case 'emberwisp':
+        if (r < 0.55) this.particles.emit(e.center, { flame: true, count: 1, color: 0xffb03a, intensity: 1.3, speed: 0.6, life: 0.55, size: 1.1, gravity: -3, posJitter: 0.25 });
+        if (r < 0.2) this.particles.emit(e.center, { count: 1, color: 0xffc070, color2: 0xff5a10, intensity: 3, speed: 1.5, life: 1, size: 0.06, gravity: -2 });
+        break;
+      case 'magmaslime':
+      case 'golem':
+        if (r < 0.12) this.particles.emit(e.center, { count: 1, color: 0xffa040, color2: 0xff4a0a, intensity: 2.8, speed: 1.2, dir: new THREE.Vector3(0, 1, 0), spread: 0.6, life: 1.3, size: 0.07, gravity: -1.5, posJitter: e.radius });
+        if (r < 0.04) this.mist.emit(e.center, { count: 1, color: 0x2a2220, alpha: 0.4, speed: 0.5, life: 2, size: 0.8, grow: 2, gravity: -1 });
+        break;
+      case 'shade':
+        if (r < 0.35) this.mist.emit(e.center, { count: 1, color: 0x0a0612, color2: 0x2a1a40, alpha: 0.55, speed: 0.4, life: 1.2, size: 0.7, grow: 1.4, gravity: -0.6, posJitter: e.radius * 0.8 });
+        break;
+      case 'watcher':
+        if (r < 0.3) this.particles.emit(e.center, { count: 1, color: 0xc08bff, color2: 0xff6ad8, intensity: 2.2, speed: 0.3, life: 0.8, size: 0.12, posJitter: 0.4 });
+        break;
+      case 'demon':
+        if (r < 0.25) this.particles.emit(e.center, { flame: true, count: 1, color: 0xff6a2a, intensity: 1.1, speed: 0.4, life: 0.5, size: 0.9, gravity: -3, posJitter: e.radius * 0.6 });
+        break;
+      case 'yeti':
+      case 'frostling':
+        if (r < 0.06) this.mist.emit(e.center.clone().setY(e.center.y + 0.3), { count: 1, color: 0xffffff, alpha: 0.4, speed: 0.6, life: 0.9, size: 0.3, grow: 1.6, gravity: -0.3 });
+        break;
+    }
+  }
+
   /** Hurt a monster. Elements interact with its status (frozen shatters, wet conducts lightning…). */
   damage(e: Enemy, amount: number, type: DamageType = 'physical', quiet = false) {
     if (!e.alive) return;
-    let a = amount;
+    let a = amount * this.powerMul * (e.skinInfo.resist[type] ?? 1);
     const wasFrozen = e.frozen > 0;
     if (wasFrozen && type !== 'fire') a *= STATUS.frozenDamageMul;
     if (type === 'lightning' && e.wet > 0) a *= STATUS.wetLightningMul;
@@ -485,8 +524,8 @@ export class EnemySystem {
     const c = e.center;
     const big = e.kind === 'brute' ? 1.8 : 1;
     // Always: a bright ring and the monster's spirit escaping upward
-    this.particles.emit(c, { count: Math.round(36 * big), color: 0xffffff, color2: e.stats.burst, intensity: 2.6, speed: 9, life: 0.45, size: 0.28, flat: true, drag: 3 });
-    this.particles.emit(c, { count: Math.round(14 * big), color: e.stats.burst, color2: 0xffffff, intensity: 2.4, speed: 3, dir: new THREE.Vector3(0, 1, 0), spread: 0.5, life: 1.2, size: 0.35, gravity: -2 });
+    this.particles.emit(c, { count: Math.round(36 * big), color: 0xffffff, color2: e.skinInfo.burst, intensity: 2.6, speed: 9, life: 0.45, size: 0.28, flat: true, drag: 3 });
+    this.particles.emit(c, { count: Math.round(14 * big), color: e.skinInfo.burst, color2: 0xffffff, intensity: 2.4, speed: 3, dir: new THREE.Vector3(0, 1, 0), spread: 0.5, life: 1.2, size: 0.35, gravity: -2 });
     if (e.diedFrozen || e.lastType === 'ice') {
       this.particles.emit(c, { count: Math.round(50 * big), color: 0xe6f8ff, color2: 0x8fd8ff, intensity: 1.8, speed: 9, life: 1, size: 0.14, gravity: 10 });
       shards.burst(c, Math.round(12 * big), 8, 0.5 * big);
@@ -498,14 +537,14 @@ export class EnemySystem {
       this.mist.emit(c, { count: Math.round(16 * big), color: 0x1e1a18, color2: 0x3a3430, alpha: 0.7, speed: 1.8, life: 2.2, size: 1, grow: 1.8, gravity: -1 });
     } else if (e.lastType === 'water' || e.wet > 0) {
       this.mist.emit(c, { count: Math.round(60 * big), color: 0xd9f0ff, color2: 0x5fb0f0, alpha: 0.85, speed: 7, dir: new THREE.Vector3(0, 1, 0), spread: 1.3, life: 0.9, size: 0.2, gravity: 14, grow: 0.3 });
-      this.burst(e, e.stats.burst);
+      this.burst(e, e.skinInfo.burst);
     } else if (e.lastType === 'lightning') {
       this.particles.emit(c, { count: Math.round(60 * big), color: 0xffffff, color2: 0x6fb6ff, intensity: 3, speed: 10, life: 0.5, size: 0.18, gravity: 6 });
       this.mist.emit(c, { count: 8, color: 0x2a2a30, alpha: 0.6, speed: 1.5, life: 1.6, size: 0.9, grow: 1.6, gravity: -0.8 });
     } else if (e.lastType === 'wind') {
       this.mist.emit(c, { count: Math.round(22 * big), color: 0xf0f6f2, alpha: 0.5, speed: 6, life: 0.8, size: 0.8, flat: true, grow: 1.2, drag: 2 });
-      this.burst(e, e.stats.burst);
-    } else this.burst(e, e.stats.burst);
+      this.burst(e, e.skinInfo.burst);
+    } else this.burst(e, e.skinInfo.burst);
   }
 
   private burst(e: Enemy, color: number) {

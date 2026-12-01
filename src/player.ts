@@ -83,6 +83,11 @@ export class Player {
     this.bobAmt += (Math.min(1, moving / 5) - this.bobAmt) * Math.min(1, dt * 6);
   }
 
+  /** Walking bob phase (the hand on screen sways with it). */
+  get walkPhase() {
+    return this.bob * this.bobAmt;
+  }
+
   eye(out: THREE.Vector3) {
     return out.set(this.pos.x, this.pos.y + 1.75 + Math.sin(this.bob * 2) * 0.05 * this.bobAmt, this.pos.z);
   }

@@ -1,6 +1,8 @@
 # Spellhand
 
-A browser game where you walk around a floating island village and cast spells with hand gestures in front of your webcam. Almost everything (houses, towers, trees, rocks, fences) can be blown apart, and explosions leave craters. Nothing to download: it runs in any modern browser.
+A roguelite you play with your bare hands. Hold your hand up to the webcam and the hand on screen copies it, finger by finger. Point to throw bolts, flash a peace sign to call down strikes, and pinch to draw glowing runes in the air.
+
+Start in a floating village. Step through its portals into four wild worlds, blast monsters for their coins, and bring the coins home to the **Hand Emporium**. There you can trade your human hand for a goblin's, a wizard's, and finally a demon's. Each new hand is stronger and lets you draw harder runes for bigger spells. Almost everything can be blown apart. Nothing to download: it runs in any modern browser.
 
 **Play it online:** https://spellhand-1064e8.netlify.app
 
@@ -19,6 +21,38 @@ Open http://localhost:5173 and click **Play with hand camera** (or **Play with m
 
 Working on it with an AI coding agent? Point it at [AGENTS.md](AGENTS.md).
 
+## How a game goes
+
+1. **The village** is safe: no monsters. Walk up to the striped pavilion on the square to open **the Hand Emporium**, then head north to the **portal plaza**.
+2. **Walk into a portal.** Each world has three waves: first walkers, then fliers join, then brutes. Monsters wander until you get close (or hit them), then chase you.
+3. **Monsters drop coins.** They fly to you when you're near. Clear all three waves and you get a treasure shower, and the next world's portal opens back home.
+4. **Go home through the portal you arrived by** (it's behind where you start). You can leave any time. Coins you carry are only banked once you're home. If you fall, you keep half.
+5. **Spend:** better hands and upgrades. Then go again, further out.
+
+### The worlds
+
+| Portal | World | Monsters (walker · flier · brute) | Notes |
+|---|---|---|---|
+| ★ | **Whisperwood**: overgrown forest, standing stones, a lake | Gloomling · Wisp · Brute | Open from the start |
+| ★★ | **Frostfang Peaks**: snowfields, a frozen lake, aurora | Frostling · Ice Wraith · Yeti | Immune to freezing, weak to fire |
+| ★★★ | **Ember Wastes**: black rock, lava rivers, ash falling | Magma Slime · Ember Wisp · Obsidian Golem | Lava burns you; they shrug off fire, hate water and ice |
+| ★★★★ | **The Abyss**: shattered realm under an eclipsed sun | Shade · Watcher · Abyssal Demon | Void rifts hurt; toughest monsters, richest rewards |
+
+Each trip builds a fresh layout. Tune a world's difficulty and rewards in `WILD_DEFS` in `src/biomes.ts` (`hpMul`, `dmgMul`, `coinMul`, `clearBonus`, `waves`).
+
+### Hands and upgrades (the Hand Emporium)
+
+| Hand | Price | Power | Unlocks |
+|---|---|---|---|
+| 🖐 Human | — | ×1 | Bolts ☝️ and strikes ✌️. No rune drawing |
+| 👺 Goblin | 250 | ×1.7 | Big spell ✊→✋ and **◯ circle** runes |
+| 🧙 Wizard | 1200 | ×2.8 | **☆ star** runes |
+| 😈 Demon | 4000 | ×4.5 | **🌀 spiral** runes: world-ending spells |
+
+Upgrades: **Power** (+15% damage), **Vitality** (+40 max health), **Haste** (−8% cooldowns), **Greed** (+20% coins, coins fly to you from further away). Owned hands can be swapped any time. Prices and power live in `HANDS` and `UPGRADES` in `src/progress.ts`. Progress is saved in the browser.
+
+The hands are sculpted in code. Each is a smooth surface with real knuckles, finger pads, nails or claws, pores, knuckle wrinkles, palm lines and veins, rigged with 17 bones that follow the 21 joints the camera tracks. With the mouse, the hand acts out each gesture.
+
 ## Controls
 
 | Hand (camera) | Mouse / keyboard | What it does |
@@ -28,13 +62,14 @@ Working on it with an AI coding agent? Point it at [AGENTS.md](AGENTS.md).
 | 3 fingers (index+middle+ring) | `1`–`4`, `Tab`, mouse wheel | Switch element: 🔥 Fire → ❄️ Ice → 💧 Water → 🌪️ Wind |
 | ☝️ Point | hold left click | Element **bolt** |
 | ✌️ Peace sign | right-click (tap) or `F` | Element **strike** on the target circle |
-| ✊ Fist, then open hand | hold `R` or the middle mouse button, release | Element **big spell** (charge for more power) |
-| 🤏 Pinch and draw a rune | right-drag | Element **rune spell** (each element has two) |
+| ✊ Fist, then open hand | hold `R` or the middle mouse button, release | Element **big spell** (Goblin Hand+) |
+| 🤏 Pinch and draw a rune | right-drag | Element **rune spell** (needs a hand that can hold it) |
+| ✋ Hold an open palm near the shop | `E` near the shop | Open the Hand Emporium (in the shop: point and pinch to buy) |
 | — | `C` | Re-centre your hand |
 | — | `G` | Graphics quality: Auto → Low → Medium → High |
 | — | `M` | Music on/off |
 
-The **target circle** on the ground shows where strikes and most runes land. Raise/lower your hand (or look up/down with the mouse) to move it far/near. The spell bar always shows the current element's spells and which runes to draw.
+The **target circle** on the ground shows where strikes and most runes land. Raise or lower your hand (or look up and down with the mouse) to move it far or near. The spell bar always shows the current element's spells, which runes to draw, and what's still locked.
 
 ### Spell book
 
@@ -43,40 +78,27 @@ The **target circle** on the ground shows where strikes and most runes land. Rai
 | ☝️ Bolt | Fire Bolt | Ice Shard (3 hits = frozen) | Water Jet (rapid, arcs) | Wind Blade (passes through, shoves) |
 | ✌️ Strike | Flame Pillar | Icicle Drop (freezes) | Geyser (launches up, soaks) | Lightning |
 | ✊→✋ Big spell | Fireball | Frost Nova (ice spikes) | Tidal Burst | Tornado |
-| Rune 1 | ⚡ Sun Beam (burning beam) | ⚡ Glacier (line of ice spikes) | △ Tidal Wave (carries monsters away) | 〰 Gale (cone of wind) |
-| Rune 2 | ◯ Meteor | ◯ Blizzard (freezing snowstorm) | 〰 Rain Storm (soaks, puts out fire) | ⚡ Thunderstorm (lightning rains on monsters) |
+| ◯ Circle rune | Sun Beam (burning beam) | Glacier (line of ice spikes) | Tidal Wave (carries monsters away) | Gale (cone of wind) |
+| ☆ Star rune | Meteor | Blizzard (freezing snowstorm) | Rain Storm (soaks, puts out fire) | Thunderstorm |
+| 🌀 Spiral rune | **Inferno** (meteor shower) | **Absolute Zero** (everything freezes, glaciers burst out in a star) | **Tsunami** (a towering wave, then rain) | **Tempest** (three tornadoes and a storm) |
 
-Draw a rune from the wrong element and the game tells you which element it belongs to.
+**Drawing runes:** ◯ is one smooth loop back to the start. ☆ is a five-pointed star in one stroke (keep the points sharp). 🌀 winds round twice, getting smaller (or bigger). Size, rotation and direction don't matter. If it doesn't take, the game tells you what to fix.
 
 **Combos:** frozen monsters take double damage (fire melts them instead) · wet monsters take double lightning and it chains to every wet monster · wet + one Ice Shard = instant freeze · tornadoes through fire become fire tornadoes · rain and ice put fires out, wind spreads them.
 
-**Kills:** monsters swell and burst in an effect that matches what killed them (ash, ice shards, splash, sparks…), with a short freeze-frame, a score popup, a kill marker on the crosshair and a combo counter: kills within 2.5 s of each other multiply the score (up to ×5).
+**Kills:** monsters swell and burst in an effect that matches what killed them, spill coins, and score with a combo counter (kills within 2.5 s multiply the score, up to ×5).
 
-**Drawing runes:** ◯ circle and △ triangle are closed shapes. For the two wiggly runes, the direction you draw matters: **⚡ zig-zag** wiggles left-right while going *down* (a lightning bolt, a Z), and **〰 wave** wiggles up-down while going *sideways* (a wave or a W).
+**Health:** 200 HP (+40 per Vitality level). After 4 seconds without damage you heal 8 HP a second, and you heal fully between waves. Tune it in `HEALTH` in `src/main.ts`.
 
-**Rounds:** monsters start spread around the island, wandering. They only chase you once you get close (or hit them, which also alerts their friends nearby), and give up if you run well away. Defeat enough to clear the round; your health refills between rounds. Clear all 3 to win.
-
-| Round | Monsters | Defeat |
-|---|---|---|
-| 1 | Gloomlings (blobs) | 8 |
-| 2 | Gloomlings + Wisps (fast, float, spot you from further) | 12 |
-| 3 | Gloomlings + Wisps + Brutes (big, tough, smash houses) | 15 |
-
-Tune rounds in `ROUNDS` in `src/main.ts`, and wandering/chasing in `ROAM` (and each monster's `sight`) in `src/enemies.ts`.
-
-**Health:** 200 HP. After 4 seconds without taking damage you heal 8 HP per second. Tune it in `HEALTH` in `src/main.ts`.
-
-**Music:** original adaptive soundtrack, generated live (no audio files). Calm harp and pads while exploring, drums and strings when monsters close in. Tune it in `MUSIC` in `src/music.ts`.
+**Music:** original adaptive soundtrack, generated live (no audio files). Calm while exploring, drums and strings when monsters close in. Tune it in `MUSIC` in `src/music.ts`.
 
 ### Hand calibration
 
-When you start with the camera, hold your open hand wherever it's comfortable (for most right-handed players that's beside the right side of your face). That spot becomes the centre: no turning, aiming straight ahead. It's remembered for next time; press `C` in-game to re-centre.
-
-**Target circle:** Lightning, Light Beam and Meteor land on the glowing circle on the ground. With your hand, raise it to push the circle far away (up to ~50 m) and lower it to bring it close (~4 m); left/right aims. With the mouse, the circle sits where you look. The circle freezes while you draw a rune, and snaps onto enemies near it.
+When you start with the camera, hold your open hand wherever it's comfortable (for most right-handed players that's beside the right side of your face). That spot becomes the centre: no turning, aiming straight ahead. It's remembered for next time; press `C` in-game to re-centre. Either hand works: a left hand shows up as a left hand.
 
 **Turning with your hand:** around your calibrated centre is a calm zone for aiming. Move your palm past it and the camera starts turning gently, faster the further out you go. Tune it in `TURN` at the top of `src/main.ts`.
 
-**Fire:** Fire Bolt, Lightning, Light Beam and Meteor can set grass, trees and wooden buildings alight. Fire spreads with the wind (roads, the plaza and the pond stop it), chars and burns things down, and hurts anyone standing in it. Tune it in `FIRE` in `src/fire.ts`.
+**Fire:** Fire Bolt, Lightning, Sun Beam and Meteor can set grass, trees and wooden buildings alight. Fire spreads with the wind, chars and burns things down, and hurts anyone standing in it. Tune it in `FIRE` in `src/fire.ts`.
 
 ### Graphics quality
 
@@ -90,37 +112,44 @@ Pick **Auto / Low / Medium / High** on the start screen, or press `G` in-game (t
 | Glow (bloom), chimney smoke | off | on | on |
 | Shadow sharpness | 1024 | 2048 | 2048 |
 
-**Auto** starts on High (Medium on phones and 4-core machines) and steps down by itself if the game runs under ~40 fps for a few seconds. Choosing a level yourself turns Auto off. The choice is remembered. Tune the levels in `QUALITY` in `src/quality.ts`.
-
-Breakable things (houses, trees) are the same at every level, since they're part of the game. Only looks change.
+**Auto** starts on High (Medium on phones and 4-core machines) and steps down by itself if the game runs under ~40 fps for a few seconds. Choosing a level yourself turns Auto off. Tune the levels in `QUALITY` in `src/quality.ts`. Breakable things and monsters are the same at every level.
 
 ## Where things live
 
 | File | What it does |
 |---|---|
-| `src/main.ts` | Game loop, input, aiming, casting, rune drawing, rounds |
+| `src/main.ts` | Game loop, input, aiming, casting, rune drawing, travel between worlds, waves, coins, death |
+| `src/biomes.ts` | **The four outer worlds** (`WILD_DEFS`): ground shape and colours, sky, light, weather, lakes, monsters, waves, difficulty, rewards |
+| `src/world.ts` | Builds the village hub (`createHub`) and an outer world (`createWilds`): sky, island, buildings, plants, portals |
+| `src/terrain.ts` | Height map, ground shader (glowing cracks, snow glints), craters; the village's ground (`HUB_TERRAIN`, `PLACES`) |
+| `src/landmarks.ts` | Portal gates and the Hand Emporium pavilion with its shopkeeper |
+| `src/progress.ts` | **Saved progress, hands and upgrades** (`HANDS`, `UPGRADES` = prices and power) |
+| `src/shop.ts` | The shop window (buy / equip; hand-camera pointing and pinching) |
+| `src/coins.ts` | Coins bursting out of monsters and flying to you |
+| `src/handgen.ts` | Sculpts the hands (signed distance field → mesh), skin weights, gesture poses |
+| `src/handworker.ts` | Runs `handgen` in a Web Worker so building a hand never stutters the game |
+| `src/viewhand.ts` | The hand on screen: rigging to the tracked joints, skin shader (pores, wrinkles, veins, scales, tattoos), sleeves, rings, shop pictures |
+| `src/monsters.ts` | Monster looks per world and what they resist (`SKINS`) |
+| `src/enemies.ts` | Monster behaviour. **`ENEMY_STATS` and `ROAM` = balance numbers** |
 | `src/player.ts` | WASD movement and collisions |
-| `src/world.ts` | Lays out the island: village, tower, windmill, farm, pond, forest, portal, sky |
-| `src/structures.ts` | Builders for cottages, towers, windmill, trees, fences, rocks… (add new buildings here) |
+| `src/structures.ts` | Builders for cottages, towers, trees, snowy pines, dead trees, crystal spires, bones, obelisks… (add new things here) |
 | `src/destructibles.ts` | Breakable pieces: damage, support/collapse, rubble physics, collisions |
 | `src/target.ts` | The ground target circle (near/far distance settings in `TARGET`) |
 | `src/fire.ts` | Spreading grass and wood fires (put out by water/ice, fanned by wind) |
-| `src/elements.ts` | The spell book: each element's bolt, strike, big spell and two runes, cooldowns |
+| `src/elements.ts` | The spell book: each element's bolt, strike, big spell and three runes, cooldowns |
+| `src/spells.ts` | All spells. **`SPELLS` at the top = balance numbers** |
+| `src/runes.ts` | Reads drawn runes (◯ ☆ 🌀) by measuring the stroke (`RUNE` = how forgiving) |
 | `src/textures.ts` | Procedural surface textures (stone, plaster, wood, tiles, bark, rock, leaves, water ripples) |
 | `src/grass.ts` | GPU grass: wind, bending around you, explosion shockwaves |
-| `src/water.ts` | The pond: depth colour, ripples, sky reflections, shore foam (`WATER` = look) |
-| `src/decor.ts` | Small ground details: grass tufts, ferns, fallen leaves, twigs, clover, mushrooms, pebbles, flowers, reeds, lily pads |
+| `src/water.ts` | Water, frozen lakes, lava and the void |
+| `src/decor.ts` | Small ground details: grass tufts, ferns, leaves, mushrooms, pebbles, flowers, reeds, lily pads |
 | `src/quality.ts` | Graphics levels (Low/Medium/High) and the Auto fps watcher |
-| `src/terrain.ts` | Height map, colours, craters, roads and landmark positions (`PLACES`) |
-| `src/runes.ts` | Shape recognizer for drawn runes. Add new rune shapes in its constructor |
-| `src/hands.ts` / `src/gestures.ts` | Webcam + MediaPipe hand tracking; gesture rules |
-| `src/spells.ts` | All spells. **`SPELLS` at the top = balance numbers** (including how fast bolts fly) |
-| `src/enemies.ts` | Gloomling creatures. **`ENEMY_STATS` = balance numbers** |
-| `src/fxkit.ts` | Fancy effect pieces: glowing trails, lightning ribbons, shockwave rings, frost/scorch/ripple marks on the ground, ice crystals and shattering shards |
+| `src/fxkit.ts` | Effect pieces: glowing trails, lightning ribbons, shockwaves, ground marks, ice crystals, shards |
 | `src/particles.ts` | Particle effects: glowing sparks, soft smoke, and real-looking flames (`flame: true`) |
+| `src/hands.ts` / `src/gestures.ts` | Webcam + MediaPipe hand tracking (2D and 3D joints, which hand); gesture rules |
 | `src/sfx.ts`, `src/hud.ts` | Sounds, UI |
 
-Dev tip: while running `npm run dev`, `spellhand` in the browser console gives you the scene, player, enemies, etc. Example: `spellhand.spells.castMeteor(new spellhand.THREE.Vector3(0, 0, 0))`.
+Dev tip: while running `npm run dev`, `spellhand` in the browser console gives you the scene, player, enemies, etc. Examples: `spellhand.travel('ember')`, `spellhand.give(5000)` (coins), `spellhand.spells.castMeteor(new spellhand.THREE.Vector3(0, 0, 0))`.
 
 ## Publish (no download for players)
 

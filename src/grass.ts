@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { type Terrain, WORLD_R, CELL, WATER_LEVEL, PLACES, roadDistance } from './terrain';
+import { type Terrain, WORLD_R, CELL } from './terrain';
 import type { GrassPatch } from './quality';
 
 /** Shared, per-frame values for everything that sways (grass, leaves). Updated from main.ts. */
@@ -23,11 +23,6 @@ export const windUniforms = {
  * follows the player around (blades stay put in the world, the grid just wraps), so we only
  * draw grass nearby, densest close up.
  */
-
-const smooth = (a: number, b: number, x: number) => {
-  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
-  return t * t * (3 - 2 * t);
-};
 
 const HEAD = /* glsl */ `
 uniform float uTime;
@@ -109,7 +104,7 @@ export class Grass {
   private readonly heightTex: THREE.DataTexture;
   private patches: THREE.Mesh[] = [];
 
-  constructor(private readonly scene: THREE.Scene, private readonly terrain: Terrain, patches: GrassPatch[]) {
+  constructor(private readonly scene: THREE.Object3D, private readonly terrain: Terrain, patches: GrassPatch[]) {
     const N = (this.N = terrain.N);
     const R = WORLD_R;
     const H = terrain.heights;
@@ -122,23 +117,12 @@ export class Grass {
         const id = j * N + i;
         const h = H[id];
         const r = Math.hypot(x, z);
-        let density = r > R - 1.5 ? 0 : 1;
-        let height = 0.75 + 0.35 * Math.sin(x * 0.13 + 1) * Math.cos(z * 0.11);
-        if (h < WATER_LEVEL + 0.15) density = 0;
-        const rd = roadDistance(x, z);
-        density *= smooth(1.1, 2.2, rd);
-        height *= 0.45 + 0.55 * smooth(1.5, 4, rd);
-        density *= smooth(7, 8.5, Math.hypot(x - PLACES.village.x, z - PLACES.village.y));
-        density *= 1 - smooth(8, 11, h);
-        const pd = Math.hypot(x - PLACES.pond.x, z - PLACES.pond.y);
-        density *= smooth(10.5, 12.5, pd);
+        const g = terrain.spec.grass ? terrain.spec.grass(x, z, h, terrain.noises) : { density: 0, height: 0 };
+        let density = r > R - 1.5 ? 0 : g.density;
+        const height = g.height;
         const hx = H[Math.min(N - 1, id + 1)] - H[Math.max(0, id - 1)];
         const hz = H[Math.min(N * N - 1, id + N)] - H[Math.max(0, id - N)];
         if (Math.hypot(hx, hz) / (2 * CELL) > 0.8) density *= 0.35;
-        if (Math.abs(x - PLACES.field.x) < 8 && Math.abs(z - PLACES.field.y) < 5) {
-          density = 1;
-          height = 1.9; // wheat
-        }
         this.mask[id * 2] = Math.round(Math.max(0, Math.min(1, density)) * 255);
         this.mask[id * 2 + 1] = Math.round(Math.max(0, Math.min(1, height / 2.5)) * 255);
       }
@@ -167,6 +151,19 @@ export class Grass {
     }
     this.patches = patches.map((p) => this.makePatch(p));
     for (const m of this.patches) this.scene.add(m);
+  }
+
+  /** Free the GPU memory (when leaving this world). */
+  dispose() {
+    for (const m of this.patches) {
+      this.scene.remove(m);
+      m.geometry.dispose();
+      (m.material as THREE.Material).dispose();
+    }
+    this.patches = [];
+    this.maskTex.dispose();
+    this.colorTex.dispose();
+    this.heightTex.dispose();
   }
 
   /** How many grass blades are drawn (for the dev console). */

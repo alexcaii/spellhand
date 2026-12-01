@@ -1,9 +1,11 @@
 import type { Gesture } from './gestures';
-import { ELEMENTS, ELEMENT_INFO, SHAPE_GLYPH, type Element } from './elements';
+import { ELEMENTS, ELEMENT_INFO, SHAPE_GLYPH, SHAPE_TIER, type Element } from './elements';
+import { HANDS, HAND_ORDER, type HandDef } from './progress';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
-export type SpellId = 'bolt' | 'strike' | 'orb' | 'runeA' | 'runeB';
+export type SpellId = 'bolt' | 'strike' | 'orb' | 'runeA' | 'runeB' | 'runeC';
+export const SPELL_IDS: SpellId[] = ['bolt', 'strike', 'orb', 'runeA', 'runeB', 'runeC'];
 
 const GESTURE_TEXT: Record<Gesture, string> = {
   none: '…',
@@ -45,7 +47,7 @@ export class Hud {
   private hint = $('hint');
   private lockHint = $('lockHint');
   private spells = Object.fromEntries(
-    (['bolt', 'strike', 'orb', 'runeA', 'runeB'] as SpellId[]).map((id) => [id, document.querySelector(`[data-spell="${id}"]`) as HTMLElement]),
+    SPELL_IDS.map((id) => [id, document.querySelector(`[data-spell="${id}"]`) as HTMLElement]),
   ) as Record<SpellId, HTMLElement>;
   private toastTimer = 0;
   private calib = $('calib');
@@ -55,22 +57,78 @@ export class Hud {
     ELEMENTS.map((el) => [el, document.querySelector(`[data-element="${el}"]`) as HTMLElement]),
   ) as Record<Element, HTMLElement>;
 
-  /** Highlight the active element and rename the bolt / big-spell slots to match it. */
-  setElement(el: Element) {
+  /** Highlight the active element and fill the spell bar with its spells (locked ones greyed out). */
+  setElement(el: Element, hand: HandDef = HANDS.human) {
     const info = ELEMENT_INFO[el];
     for (const e of ELEMENTS) this.elementChips[e].classList.toggle('active', e === el);
-    const set = (id: SpellId, icon: string, name: string, how: string) => {
-      this.spells[id].querySelector('.icon')!.textContent = icon;
+    const set = (id: SpellId, icon: string, name: string, how: string, locked: string | null) => {
+      this.spells[id].querySelector('.icon')!.textContent = locked ? '🔒' : icon;
       this.spells[id].querySelector('.name')!.textContent = name;
-      this.spells[id].querySelector('.how')!.textContent = how;
+      this.spells[id].querySelector('.how')!.textContent = locked ?? how;
+      this.spells[id].classList.toggle('locked', !!locked);
     };
-    set('bolt', `${info.icon}☝️`, info.bolt, 'Point');
-    set('strike', `${info.icon}✌️`, info.strikeName, 'Peace sign');
-    set('orb', `${info.icon}✊`, info.orb, 'Fist, then open');
-    const [a, b] = info.runes;
-    set('runeA', SHAPE_GLYPH[a.shape], a.name, `Draw ${SHAPE_GLYPH[a.shape]}`);
-    set('runeB', SHAPE_GLYPH[b.shape], b.name, `Draw ${SHAPE_GLYPH[b.shape]}`);
+    const needs = (tier: number) => `Needs ${HANDS[HAND_ORDER.find((h) => HANDS[h].runeTier >= tier)!].name}`;
+    set('bolt', `${info.icon}☝️`, info.bolt, 'Point', null);
+    set('strike', `${info.icon}✌️`, info.strikeName, 'Peace sign', null);
+    set('orb', `${info.icon}✊`, info.orb, 'Fist, then open', hand.orb ? null : 'Needs Goblin Hand');
+    (['runeA', 'runeB', 'runeC'] as SpellId[]).forEach((id, i) => {
+      const r = info.runes[i];
+      const tier = SHAPE_TIER[r.shape];
+      set(id, SHAPE_GLYPH[r.shape], r.name, `Draw ${SHAPE_GLYPH[r.shape]}`, hand.runeTier >= tier ? null : needs(tier));
+    });
     document.documentElement.style.setProperty('--element', info.css);
+  }
+
+  private coinsEl = $('coins');
+  private carriedEl = $('carried');
+  private placeEl = $('place');
+  private handName = $('handName');
+  private handIcon = $('handIcon');
+  private promptEl = $('prompt');
+  private fadeEl = $('fade');
+  setCoins(total: number, carried: number) {
+    const prev = this.coinsEl.textContent;
+    this.coinsEl.textContent = `${total}`;
+    this.carriedEl.textContent = carried > 0 ? `+${carried}` : '';
+    if (prev !== this.coinsEl.textContent || carried > 0) {
+      const chip = this.coinsEl.parentElement!;
+      chip.classList.remove('bump');
+      void chip.offsetWidth;
+      chip.classList.add('bump');
+    }
+  }
+  setPlace(name: string, color: string, wave = '') {
+    this.placeEl.textContent = name;
+    document.documentElement.style.setProperty('--place', color);
+    this.wave.textContent = wave ? ` · ${wave}` : '';
+  }
+  setHand(h: HandDef) {
+    this.handName.textContent = h.name;
+    this.handName.style.color = h.color;
+    this.handIcon.textContent = { human: '🖐', goblin: '👺', wizard: '🧙', demon: '😈' }[h.id];
+  }
+  /** Interaction hint above the spell bar (null hides it); progress 0..1 shows a hold bar. */
+  prompt(text: string | null, progress = -1) {
+    if (!text) {
+      this.promptEl.classList.add('hidden');
+      return;
+    }
+    this.promptEl.classList.remove('hidden');
+    const html = progress >= 0 ? `${text}<div class="bar"><i style="width:${Math.round(progress * 100)}%"></i></div>` : text;
+    if (this.promptEl.innerHTML !== html) this.promptEl.innerHTML = html;
+  }
+  /** Black travel screen with a title card. */
+  fade(show: boolean, title = '', sub = '') {
+    if (show) {
+      $('fadeTitle').textContent = title;
+      $('fadeSub').textContent = sub;
+      this.fadeEl.classList.remove('hidden');
+      void this.fadeEl.offsetWidth;
+      this.fadeEl.classList.add('show');
+    } else {
+      this.fadeEl.classList.remove('show');
+      setTimeout(() => !this.fadeEl.classList.contains('show') && this.fadeEl.classList.add('hidden'), 600);
+    }
   }
 
   showCalib(show: boolean) {
@@ -136,9 +194,6 @@ export class Hud {
   setRubble(n: number) {
     this.rubble.textContent = `${n}`;
   }
-  setRound(r: number, of: number, kills: number, goal: number) {
-    this.wave.textContent = `Round ${r}/${of} · ${Math.min(kills, goal)}/${goal}`;
-  }
 
   /** cooldown fractions: 1 = just used, 0 = ready */
   setCooldowns(c: Record<SpellId, number>) {
@@ -189,11 +244,9 @@ export class Hud {
   hideMenu() {
     this.menu.classList.add('hidden');
   }
-  showGameOver(score: number, round: number, rubble: number, cameraOn: boolean, won = false) {
-    this.overTitle.textContent = won ? 'You saved the isle!' : 'The isle has fallen';
-    this.overText.textContent = won
-      ? `Score ${score} · all ${round} rounds cleared · ${rubble} pieces of the island destroyed.`
-      : `Score ${score} · reached round ${round} · ${rubble} pieces of the island destroyed.`;
+  showGameOver(title: string, text: string, cameraOn: boolean) {
+    this.overTitle.textContent = title;
+    this.overText.innerHTML = text;
     this.restart.parentElement!.style.display = cameraOn ? '' : 'none';
     this.over.classList.remove('hidden');
   }
@@ -210,7 +263,7 @@ export class Hud {
   setMode(camera: boolean) {
     this.cam.classList.toggle('hidden', !camera);
     this.hint.textContent = camera
-      ? 'WASD move · Space jump · Palm left/right of your centre = turn · Raise/lower hand = target near/far · 3 fingers = next element · C = re-centre · 🤏 pinch & draw runes'
-      : 'WASD move · Space jump · Mouse look · 1–4 / wheel = element · Click = bolt · Right-click = strike · Hold R / middle mouse = big spell · Right-drag = draw a rune';
+      ? 'WASD move · Space jump · Palm left/right of your centre = turn · Raise/lower hand = target near/far · 3 fingers = next element · C = re-centre · 🤏 pinch & draw runes · ✋ hold at the shop to trade'
+      : 'WASD move · Space jump · Mouse look · 1–4 / wheel = element · Click = bolt · Right-click = strike · Hold R / middle mouse = big spell · Right-drag = draw a rune · E = shop';
   }
 }

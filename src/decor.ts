@@ -182,7 +182,7 @@ export class Decor {
   private readonly meshes: { mesh: THREE.InstancedMesh; full: number; essential: boolean }[] = [];
   private density = 1;
 
-  constructor(private readonly scene: THREE.Scene) {}
+  constructor(private readonly scene: THREE.Object3D) {}
 
   /** Draw only a share (0..1) of the details (quality setting). Instances were placed in random order. */
   setDensity(d: number) {
@@ -196,7 +196,8 @@ export class Decor {
   }
 
   /** Scatter `count` copies; `place` returns a position (or null to skip) for each. */
-  scatter(kind: DecorKind, count: number, place: () => { x: number; z: number } | null, rng: () => number) {
+  scatter(kind: DecorKind, count: number, place: () => { x: number; z: number } | null, rng: () => number, tint?: number) {
+    const tintC = tint === undefined ? null : new THREE.Color(tint);
     const geo =
       kind === 'fern' ? fernGeometry()
       : kind === 'reed' ? reedGeometry()
@@ -239,6 +240,7 @@ export class Decor {
       else if (kind === 'leaves') c.set(leafColors[Math.floor(rng() * leafColors.length)]);
       else if (kind === 'lily') c.setRGB(1, 1, 1).multiplyScalar(0.85 + rng() * 0.25);
       else c.setRGB(1, 1, 1).multiplyScalar(0.85 + rng() * 0.3);
+      if (tintC) c.multiply(tintC);
       mesh.setColorAt(n, c);
       this.items.push({ mesh, i: n, x: p.x, z: p.z, flammable: kind !== 'pebble' && kind !== 'lily' });
       n++;

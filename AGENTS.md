@@ -1,6 +1,6 @@
 # Guide for AI coding agents
 
-Spellhand is a browser game: walk around a floating island and cast elemental spells with webcam hand gestures (or mouse/keyboard). Everything is breakable. It's plain TypeScript + three.js, bundled by Vite. No backend, no game engine, no asset files (all textures, sounds and music are generated in code).
+Spellhand is a browser roguelite: from a floating village hub you step through portals into four outer worlds, cast elemental spells with webcam hand gestures (or mouse/keyboard), collect coins from monsters and buy better hands (human → goblin → wizard → demon) that unlock harder runes and stronger magic. Everything is breakable. It's plain TypeScript + three.js, bundled by Vite. No backend, no game engine, no asset files (all models, textures, sounds and music are generated in code; the hands are sculpted procedurally in a Web Worker).
 
 Read `README.md` for the player-facing controls, spell list and the file map.
 
@@ -25,9 +25,12 @@ If hand tracking fails with a missing-wasm error, run `node scripts/copy-mediapi
 
 ## How the code is organised
 
-- `src/main.ts` wires everything up: renderer, input, the game loop (`step()`), casting, rounds, HUD updates.
-- One module per system (`spells.ts`, `enemies.ts`, `fire.ts`, `destructibles.ts`, `world.ts`, `structures.ts`, `water.ts`, `particles.ts`, `fxkit.ts`, `music.ts`, ...). The README's "Where things live" table lists them all.
-- **Tuning lives in UPPER_CASE constants at the top of each file**: `SPELLS` (spells.ts), `ENEMY_STATS` and `ROAM` (enemies.ts), `ROUNDS` and `HEALTH` (main.ts), `FIRE` (fire.ts), `QUALITY` (quality.ts), `MUSIC` (music.ts), `WATER` (water.ts), `TURN` (main.ts). Prefer changing these over rewriting logic.
+- `src/main.ts` wires everything up: renderer, input, the game loop (`step()`), casting, travel between worlds (`travel()`), waves, coins, death, HUD updates.
+- One persistent `THREE.Scene` holds the lights, particles, monsters, coins and spell effects. Each world (`createHub` / `createWilds` in `world.ts`) is a `root` group that is added on arrival and disposed on departure; `spells.setWorld()` and `fire.setWorld()` re-point the systems at the new ground and buildings. The global `heightAt()` always answers for the current world.
+- The first-person hand is a separate scene (`ViewHand` in `viewhand.ts`) drawn by a second `RenderPass` after the world, with the depth buffer cleared, so it never clips into walls.
+- One module per system (`spells.ts`, `enemies.ts`, `monsters.ts`, `fire.ts`, `destructibles.ts`, `world.ts`, `biomes.ts`, `landmarks.ts`, `structures.ts`, `coins.ts`, `shop.ts`, `progress.ts`, `handgen.ts`, `viewhand.ts`, ...). The README's "Where things live" table lists them all.
+- **Tuning lives in UPPER_CASE constants at the top of each file**: `SPELLS` (spells.ts), `ENEMY_STATS` and `ROAM` (enemies.ts), `SKINS` (monsters.ts), `WILD_DEFS` (biomes.ts: each world's look, monsters, waves, difficulty, rewards), `HANDS` and `UPGRADES` (progress.ts: prices and power), `HEALTH`, `BASE_COINS` and `TURN` (main.ts), `COINS` (coins.ts), `RUNE` (runes.ts), `HAND_SHAPE` and `POSES` (handgen.ts), `VIEW_HAND` (viewhand.ts), `FIRE` (fire.ts), `QUALITY` (quality.ts), `MUSIC` (music.ts), `WATER` (water.ts). Prefer changing these over rewriting logic.
+- Progress (coins, owned hands, upgrades, cleared worlds) is saved in localStorage under `spellhand.save.v2`.
 - Spell effects are built from `ParticleSystem` (three pools: glowing `particles`, soft `smoke`, and `flames` via `emit({ flame: true, ... })`) plus the pieces in `fxkit.ts` (trails, lightning ribbons, shockwaves, ground marks, ice crystals, shards).
 
 ## Rules that keep it fast and stable
@@ -45,10 +48,13 @@ There is no automated test suite. Verify like this:
 1. `npx tsc` must pass.
 2. `npm run dev`, open the page, check the browser console for errors.
 3. In dev builds, `window.spellhand` exposes the scene, camera, player, enemies, spells, fire, world, `step()` and more. Examples:
+   - `spellhand.travel('frost')` (worlds: `hub`, `woods`, `frost`, `ember`, `void`); `spellhand.world` is the current world
+   - `spellhand.give(5000)` adds coins; `spellhand.save` is the saved progress (call `spellhand.applyProgress()` after editing it)
    - `spellhand.spells.castMeteor(new spellhand.THREE.Vector3(0, 0, 0))`
-   - `spellhand.enemies.spawn('brute', somePosition)`
+   - `spellhand.enemies.spawn('brute', somePosition, { skin: 'yeti' })`
    - Pause the loop with `spellhand.renderer.setAnimationLoop(null)` and advance it yourself with `spellhand.step()`. `step()` uses real elapsed time, so wait about 16 ms between calls.
-4. Monsters only update while a game is running (after clicking **Play with mouse**). Music starts on the first click or key press. `spellhand.music.setEnabled(false)` silences it, but that setting is saved in localStorage, so turn it back on afterwards.
+4. Monsters only update while a game is running (after clicking **Play with mouse**), and only exist in the outer worlds. Music starts on the first click or key press. `spellhand.music.setEnabled(false)` silences it, but that setting is saved in localStorage, so turn it back on afterwards.
+5. Hand meshes are built in a Web Worker; after editing `handgen.ts`, reload the page (hot reload doesn't restart the worker).
 
 ## Publishing
 
@@ -56,5 +62,5 @@ There is no automated test suite. Verify like this:
 
 ## Status and ideas
 
-- Done: 4 elements × 5 spells, rune drawing, destructible village, spreading fire, 3 rounds with new monster types, adaptive music, graphics quality levels.
+- Done: roguelite loop (village hub, 4 outer worlds with their own terrain/sky/weather/monsters, 3 waves each, coins, death keeps half), the Hand Emporium (4 sculpted hands, 4 upgrades), first-person hand that copies the tracked hand, 3 rune tiers (◯ ☆ 🌀) with 4 ultimate spells, 4 elements, destructible worlds, spreading fire, adaptive music, graphics quality levels.
 - Next on the author's list: **multiplayer** (not started).

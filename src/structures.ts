@@ -70,6 +70,15 @@ export function createKinds(): Record<string, KindDef> {
   const pineGeo = organic(new THREE.ConeGeometry(0.5, 1, 10, 3), 0.12, 0.62, 1.1, 3);
   const trunkGeo = organic(new THREE.CylinderGeometry(0.38, 0.5, 1, 8, 2), 0.07, 0.72, 1.02, 4, true);
   const rockGeo = organic(new THREE.DodecahedronGeometry(0.5, 1), 0.13, 0.78, 1.08, 5);
+  // A tall faceted shard (ice, obsidian): hexagonal prism with a pointed top
+  const spireGeo = organic(new THREE.CylinderGeometry(0.32, 0.5, 1, 6, 1).toNonIndexed(), 0.08, 0.7, 1.15, 6, false);
+  {
+    const p = spireGeo.getAttribute('position') as THREE.BufferAttribute;
+    for (let i = 0; i < p.count; i++) if (p.getY(i) > 0.45) p.setXYZ(i, p.getX(i) * 0.08, 0.5, p.getZ(i) * 0.08);
+    spireGeo.computeVertexNormals();
+  }
+  const boneGeo = organic(new THREE.CapsuleGeometry(0.42, 0.6, 3, 8), 0.06, 0.8, 1.05, 7);
+  const capGeo = organic(new THREE.SphereGeometry(0.5, 14, 7, 0, Math.PI * 2, 0, Math.PI / 2).translate(0, -0.25, 0), 0.05, 0.75, 1.1, 8);
   // Surface detail (stone joints, wood grain, tiles, bark, leaves) projected onto each piece
   const T = getTextures();
   return {
@@ -91,6 +100,15 @@ export function createKinds(): Record<string, KindDef> {
     trim: { geo: box, mat: triplanar(std(0.8), T.wood, 2.2), hp: 1, debrisMax: 90 },
     // Flowers in window boxes: burst into petals
     petals: { geo: dode, mat: new THREE.MeshStandardMaterial({ roughness: 0.7, flatShading: true, emissive: 0x1a0a14 }), hp: 0.5, shatter: true, castShadow: false },
+    // Outer-world pieces
+    icecrystal: { geo: spireGeo, mat: new THREE.MeshStandardMaterial({ roughness: 0.08, metalness: 0.1, flatShading: true, emissive: 0x1a3a5a, envMapIntensity: 2.2 }), hp: 2, shatter: true },
+    obsidian: { geo: spireGeo, mat: new THREE.MeshStandardMaterial({ roughness: 0.12, metalness: 0.35, flatShading: true, envMapIntensity: 1.6 }), hp: 5, fragments: 3, debrisMax: 120 },
+    bone: { geo: boneGeo, mat: triplanar(vstd(0.75), T.plaster, 2.5, 0.5), hp: 1.5, debrisMax: 90 },
+    mushcap: { geo: capGeo, mat: new THREE.MeshStandardMaterial({ roughness: 0.55, vertexColors: true, emissive: 0xffffff, emissiveIntensity: 0.0 }), hp: 1.5, shatter: true },
+    // Glowing fruit / orbs (instance colour sets the glow)
+    orb: { geo: new THREE.IcosahedronGeometry(0.5, 2), mat: new THREE.MeshBasicMaterial(), hp: 1, shatter: true, castShadow: false },
+    // Glowing caps (the Abyss): instance colour sets the glow
+    glowcap: { geo: capGeo, mat: new THREE.MeshBasicMaterial({ vertexColors: true }), hp: 1, shatter: true, castShadow: false },
   };
 }
 
@@ -621,3 +639,149 @@ export function dock(c: Ctx, x: number, z: number, yaw: number, deckY: number) {
     D.add('wood', F.p(0, 0.08, i * 1.2), v3(2.2, 0.16, 1.15), { quat: F.quat(), color: tint(0x9a7048, rng, 0.08), supports: posts, hp: 1 });
   }
 }
+
+// ---------------------------------------------------------------- outer-world pieces
+
+/** Pine heavy with snow: dark needles with white caps on every tier. */
+export function snowPine(c: Ctx, x: number, z: number, s: number) {
+  const { D, rng } = c;
+  const g = heightAt(x, z) - 0.15;
+  const trunk = D.add('trunk', v3(x, g + 0.8 * s, z), v3(0.45 * s, 1.6 * s, 0.45 * s), { color: tint(0x4a3a30, rng), grounded: true });
+  let prev = trunk;
+  const col = [0x24493e, 0x2c5546, 0x1f4038][Math.floor(rng() * 3)];
+  for (let k = 0; k < 4; k++) {
+    const w = (3.3 - k * 0.7) * s;
+    const y = g + (1.5 + k * 1.0 + 1.0) * s;
+    prev = D.add('pine', v3(x, y, z), v3(w, 2.0 * s, w), { color: tint(col, rng, 0.08), supports: [prev], yaw: rng() * 6 });
+    D.add('pine', v3(x, y + 0.42 * s, z), v3(w * 0.72, 1.25 * s, w * 0.72), { color: tint(0xeef4ff, rng, 0.04), supports: [prev], yaw: rng() * 6 });
+  }
+}
+
+/** Leafless tree: a trunk and a few crooked branches (charred, frozen or twisted). */
+export function deadTree(c: Ctx, x: number, z: number, s: number, color: number, glowTips?: THREE.Color) {
+  const { D, rng } = c;
+  const g = heightAt(x, z) - 0.15;
+  const lean = new THREE.Quaternion().setFromEuler(new THREE.Euler((rng() - 0.5) * 0.25, rng() * 6, (rng() - 0.5) * 0.25));
+  const t0 = D.add('trunk', v3(x, g + 1.1 * s, z), v3(0.5 * s, 2.2 * s, 0.5 * s), { color: tint(color, rng), grounded: true, quat: lean });
+  const t1 = D.add('trunk', v3(x, g + 3.0 * s, z), v3(0.36 * s, 1.9 * s, 0.36 * s), { color: tint(color, rng), supports: [t0], quat: lean });
+  const n = 3 + Math.floor(rng() * 3);
+  for (let k = 0; k < n; k++) {
+    const a = rng() * Math.PI * 2, tilt = 0.6 + rng() * 0.6, len = (1.2 + rng() * 1.1) * s;
+    const q = new THREE.Quaternion().setFromAxisAngle(UP, a).multiply(new THREE.Quaternion().setFromAxisAngle(Z_AXIS, tilt));
+    const dir = v3(0, 1, 0).applyQuaternion(q);
+    const base = v3(x, g + (2.2 + rng() * 1.6) * s, z);
+    const mid = base.clone().addScaledVector(dir, len / 2);
+    const b = D.add('trunk', mid, v3(0.16 * s, len, 0.16 * s), { color: tint(color, rng), supports: [k % 2 ? t1 : t0], quat: q });
+    if (glowTips && rng() < 0.7) {
+      const tip = base.clone().addScaledVector(dir, len + 0.15 * s);
+      D.add('orb', tip, v3(0.3 * s, 0.38 * s, 0.3 * s), { color: glowTips, supports: [b] });
+    }
+  }
+}
+
+/** A cluster of shards: ice (frost), obsidian (ember) or glowing crystal (abyss). */
+export function spires(c: Ctx, x: number, z: number, s: number, kind: 'icecrystal' | 'obsidian' | 'crystal', color: THREE.ColorRepresentation) {
+  const { D, rng } = c;
+  const g = heightAt(x, z);
+  const n = 3 + Math.floor(rng() * 4);
+  for (let k = 0; k < n; k++) {
+    const h = (k === 0 ? 3.2 : 1.2 + rng() * 2) * s;
+    const w = (k === 0 ? 0.9 : 0.4 + rng() * 0.4) * s;
+    const a = rng() * Math.PI * 2, off = k === 0 ? 0 : (0.6 + rng() * 0.8) * s;
+    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.cos(a) * (k === 0 ? 0.08 : 0.45), rng() * 3, Math.sin(a) * (k === 0 ? 0.08 : 0.45)));
+    const col = new THREE.Color(color).multiplyScalar(0.85 + rng() * 0.3);
+    D.add(kind, v3(x + Math.cos(a) * off, g + h * 0.42, z + Math.sin(a) * off), v3(w, h, w), { color: col, grounded: true, quat: q });
+  }
+}
+
+/** Bleached ribcage of something huge. */
+export function bones(c: Ctx, x: number, z: number, yaw: number, s: number, color = 0xd8ccb4) {
+  const { D, rng } = c;
+  const F = new Frame(v3(x, heightAt(x, z), z), yaw);
+  const spineQ = F.quat(new THREE.Quaternion().setFromAxisAngle(X_AXIS, Math.PI / 2));
+  const spine = D.add('bone', F.p(0, 0.35 * s, 0), v3(0.35 * s, 3.4 * s, 0.35 * s), { quat: spineQ, color: tint(color, rng), grounded: true });
+  for (let i = 0; i < 5; i++) {
+    for (const side of [-1, 1]) {
+      const lz = -1.4 * s + i * 0.7 * s;
+      const q = F.quat(new THREE.Quaternion().setFromAxisAngle(Z_AXIS, side * (0.5 + i * 0.04)));
+      D.add('bone', F.p(side * 0.75 * s, 1.0 * s, lz), v3(0.16 * s, 1.9 * s, 0.16 * s), { quat: q, color: tint(color, rng), supports: [spine] });
+    }
+  }
+  D.add('bone', F.p(0, 0.5 * s, 2.0 * s), v3(0.9 * s, 0.75 * s, 1.1 * s), { quat: F.quat(), color: tint(color, rng), grounded: true });
+}
+
+/** Tall dark monolith with glowing runes. */
+export function obelisk(c: Ctx, x: number, z: number, s: number, stone: number, rune: THREE.Color) {
+  const { D, rng } = c;
+  const g = heightAt(x, z) - 0.3;
+  const yaw = rng() * Math.PI;
+  let prev = -1;
+  for (let k = 0; k < 4; k++) {
+    const w = (1.4 - k * 0.22) * s;
+    const id = D.add('stone', v3(x, g + (0.9 + k * 1.75) * s, z), v3(w, 1.75 * s, w * 0.8), { yaw, color: tint(stone, rng, 0.05), supports: prev >= 0 ? [prev] : undefined, grounded: k === 0 });
+    const F = new Frame(v3(x, g + (0.9 + k * 1.75) * s, z), yaw);
+    D.add('glow', F.p(0, 0, (w * 0.8) / 2 + 0.02), v3(0.14 * s, 1.2 * s, 0.05), { quat: F.quat(), color: rune, supports: [id] });
+    prev = id;
+  }
+  D.add('cone', v3(x, g + (0.9 + 4 * 1.75) * s, z), v3(0.9 * s, 1.2 * s, 0.9 * s), { yaw, color: tint(stone, rng), supports: [prev] });
+}
+
+/** A mushroom the size of a tree. */
+export function giantMushroom(c: Ctx, x: number, z: number, s: number, cap: THREE.ColorRepresentation, glowing = false) {
+  const { D, rng } = c;
+  const g = heightAt(x, z) - 0.1;
+  const h = (2.4 + rng() * 1.6) * s;
+  const q = new THREE.Quaternion().setFromEuler(new THREE.Euler((rng() - 0.5) * 0.3, 0, (rng() - 0.5) * 0.3));
+  const stem = D.add('trunk', v3(x, g + h / 2, z), v3(0.5 * s, h, 0.5 * s), { color: tint(0xe8dcc8, rng, 0.05), grounded: true, quat: q });
+  const top = v3(0, h / 2, 0).applyQuaternion(q).add(v3(x, g + h / 2, z));
+  const w = (2.6 + rng() * 1.4) * s;
+  D.add(glowing ? 'glowcap' : 'mushcap', top.clone().setY(top.y + 0.35 * s), v3(w, w * 0.55, w), { color: cap, supports: [stem], quat: q });
+}
+
+/** A ring of standing stones (some fallen), some topped by lintels. */
+export function standingStones(c: Ctx, x: number, z: number, r: number, color: number) {
+  const { D, rng } = c;
+  const n = 9;
+  const ids: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2;
+    const px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r;
+    const g = heightAt(px, pz) - 0.3;
+    if (rng() < 0.18) {
+      D.add('stone', v3(px, g + 0.6, pz), v3(1.1, 1.0, 2.8), { yaw: rng() * 3, color: tint(color, rng, 0.08), grounded: true });
+      ids.push(-1);
+      continue;
+    }
+    const h = 3.2 + rng() * 1.2;
+    ids.push(D.add('stone', v3(px, g + h / 2, pz), v3(1.2, h, 0.8), { yaw: Math.PI / 2 - a, color: tint(color, rng, 0.08), grounded: true }));
+  }
+  for (let i = 0; i < n; i += 2) {
+    const a = ids[i], b = ids[(i + 1) % n];
+    if (a < 0 || b < 0) continue;
+    const pa = D.pieces[a], pb = D.pieces[b];
+    const top = Math.min(pa.max.y, pb.max.y);
+    const mid = pa.pos.clone().add(pb.pos).multiplyScalar(0.5);
+    D.add('stone', v3(mid.x, top + 0.35, mid.z), v3(pa.pos.distanceTo(pb.pos) + 1.2, 0.7, 0.9), {
+      yaw: Math.atan2(-(pb.pos.z - pa.pos.z), pb.pos.x - pa.pos.x), color: tint(color, rng, 0.08), supports: [a, b],
+    });
+  }
+}
+
+/** Crumbling stretch of wall with a ragged top. */
+export function brokenWall(c: Ctx, x: number, z: number, yaw: number, len: number, color: number, maxRows = 5) {
+  const { D, rng } = c;
+  const F = new Frame(v3(x, 0, z), yaw);
+  const n = Math.max(2, Math.round(len / 1.3));
+  for (let i = 0; i < n; i++) {
+    const lx = -len / 2 + (i + 0.5) * (len / n);
+    const p = F.p(lx, 0, 0);
+    const g = heightAt(p.x, p.z) - 0.3;
+    const rows = 1 + Math.floor(rng() * maxRows * (0.5 + 0.5 * Math.sin((i / n) * Math.PI)));
+    for (let k = 0; k < rows; k++) {
+      D.add('stone', v3(p.x, g + 0.45 + k * 0.85, p.z), v3(len / n + 0.04, 0.85, 0.9), { yaw: yaw + (rng() - 0.5) * 0.06, color: tint(color, rng, 0.1) });
+    }
+  }
+}
+
+/** Unbreakable post/block: gives the shop and portal gates a solid body you can't walk through. */
+export const SOLID_HP = 1e9;

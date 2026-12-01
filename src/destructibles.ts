@@ -105,7 +105,7 @@ export class Destructibles {
   private stamp = 0;
 
   constructor(
-    private readonly scene: THREE.Scene,
+    private readonly scene: THREE.Object3D,
     private readonly particles: ParticleSystem,
     defs: Record<string, KindDef>,
     /** Soft (alpha) particles for dust clouds. */

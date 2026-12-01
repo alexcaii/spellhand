@@ -35,6 +35,11 @@ export const SPELLS = {
   rain: { radius: 8, life: 8 },
   gale: { length: 28, halfAngle: 0.45, speed: 45, push: 18, lift: 3.5, damage: 0.5 },
   storm: { radius: 8, life: 6.5, interval: 0.5, damage: 2 },
+  // ꩜ spiral runes (Demon Hand)
+  inferno: { meteors: 9, radius: 9, spacing: 0.32 },
+  absoluteZero: { radius: 15, damage: 4, freeze: 7 },
+  tsunami: { width: 30, length: 48, speed: 15, power: 3 },
+  tempest: { radius: 13, life: 8 },
 };
 
 interface Projectile {
@@ -61,7 +66,7 @@ interface Strike { bolts: Bolt[]; life: number; maxLife: number; rejag: number }
 interface Beam { core: THREE.Mesh; glow: THREE.Mesh; life: number; maxLife: number }
 interface Decal { mesh: THREE.Object3D; life: number; maxLife: number; grow?: number; onEnd?: () => void; growIn?: number; ember?: boolean }
 interface Zone { kind: 'blizzard' | 'rain' | 'storm'; pos: THREE.Vector3; r: number; life: number; max: number; tick: number; strike: number }
-interface Sweep { kind: 'tidal' | 'gale' | 'glacier'; origin: THREE.Vector3; dir: THREE.Vector3; dist: number; max: number; speed: number; width: number; hit: Set<Enemy>; mesh?: THREE.Mesh; next: number; tick: number }
+interface Sweep { kind: 'tidal' | 'gale' | 'glacier'; origin: THREE.Vector3; dir: THREE.Vector3; dist: number; max: number; speed: number; width: number; hit: Set<Enemy>; mesh?: THREE.Mesh; next: number; tick: number; power: number }
 interface Anim { obj: THREE.Object3D; life: number; max: number; tick: (k: number) => void; end?: () => void }
 interface Tornado { pos: THREE.Vector3; vel: THREE.Vector3; life: number; max: number; r: number; fiery: boolean; group: THREE.Group; funnels: THREE.Mesh[]; tick: number }
 
@@ -174,6 +179,8 @@ export class SpellSystem {
   private sweeps: Sweep[] = [];
   private anims: Anim[] = [];
   private fading: Trail[] = [];
+  /** Things to do a moment later (meteor showers, waves of ice…). */
+  private later: { t: number; fn: () => void }[] = [];
   /** Camera position (ribbons face it). Set every frame. */
   readonly eye = new THREE.Vector3();
   private time = 0;
@@ -191,10 +198,17 @@ export class SpellSystem {
     private readonly fx: ParticleSystem,
     private readonly mist: ParticleSystem,
     private readonly enemies: EnemySystem,
-    private readonly terrain: Terrain,
-    private readonly D: Destructibles,
+    private terrain: Terrain,
+    private D: Destructibles,
   ) {
     scene.add(this.flash, this.orbLight, this.meteorLight);
+  }
+
+  /** A new world: aim at its ground and buildings. */
+  setWorld(terrain: Terrain, D: Destructibles) {
+    this.clear();
+    this.terrain = terrain;
+    this.D = D;
   }
 
   /** Strongest active tornado (for bending the grass around it). */
@@ -687,11 +701,94 @@ export class SpellSystem {
       case 'thunderstorm':
         sfx.thunder();
         return this.startZone('storm', target, SPELLS.storm.radius, SPELLS.storm.life);
+      case 'inferno':
+        return this.inferno(target);
+      case 'absolutezero':
+        return this.absoluteZero(target);
+      case 'tsunami':
+        return this.tsunami(from, flat, target);
+      case 'tempest':
+        return this.tempest(from, flat, target);
     }
   }
 
-  private startSweep(kind: Sweep['kind'], origin: THREE.Vector3, dir: THREE.Vector3, max: number, speed: number, width: number, mesh?: THREE.Mesh) {
-    this.sweeps.push({ kind, origin, dir, dist: 0, max, speed, width, hit: new Set(), mesh, next: 0, tick: 0 });
+  // ================================================================== ꩜ spiral runes: the big ones
+  private at(t: number, fn: () => void) {
+    this.later.push({ t, fn });
+  }
+
+  /** Fire: a rain of meteors over a wide area. */
+  private inferno(target: THREE.Vector3) {
+    const s = SPELLS.inferno;
+    this.mark('scorch', target.clone().setY(heightAt(target.x, target.z)), s.radius * 1.3, 18, 2.5);
+    this.glowFlash(target.clone().setY(target.y + 18), 0xff6a2a, 3, 26, 1.2);
+    for (let i = 0; i < s.meteors; i++) {
+      const a = Math.random() * Math.PI * 2, r = i === 0 ? 0 : Math.sqrt(Math.random()) * s.radius;
+      const p = target.clone().add(new THREE.Vector3(Math.cos(a) * r, 0, Math.sin(a) * r));
+      this.at(i * s.spacing, () => this.castMeteor(p));
+    }
+    this.onShake(0.4);
+  }
+
+  /** Ice: everything around the target freezes solid, ice erupts in a star of glaciers. */
+  private absoluteZero(target: THREE.Vector3) {
+    const s = SPELLS.absoluteZero;
+    const pos = target.clone().setY(heightAt(target.x, target.z));
+    for (const e of [...this.enemies.list]) {
+      if (e.center.distanceTo(pos) < s.radius + e.radius) {
+        this.enemies.damage(e, s.damage, 'ice');
+        this.enemies.freeze(e, s.freeze);
+      }
+    }
+    this.frostNova(pos, 6, 1);
+    this.mark('frost', pos, s.radius * 1.2, 16, 1.2);
+    this.shockwave(pos, 0xbfeaff, 2.6, s.radius * 1.6, 0.9);
+    for (let k = 0; k < 8; k++) {
+      const a = (k / 8) * Math.PI * 2;
+      const dir = new THREE.Vector3(Math.cos(a), 0, Math.sin(a));
+      this.at(0.15 + k * 0.04, () => this.startSweep('glacier', pos.clone().addScaledVector(dir, 2), dir, s.radius, 26, SPELLS.glacier.width, undefined, 1.5));
+    }
+    this.at(0.4, () => this.startZone('blizzard', pos, s.radius * 0.8, 5));
+    this.mist.emit(pos, { count: 60, color: 0xf2fbff, alpha: 0.6, speed: 9, life: 2.2, size: 2, grow: 1.6, flat: true, drag: 1.8 });
+    this.onShake(0.6);
+  }
+
+  /** Water: a towering wave rolls out from you, then the sky opens. */
+  private tsunami(from: THREE.Vector3, dir: THREE.Vector3, target: THREE.Vector3) {
+    const s = SPELLS.tsunami;
+    sfx.splash(2);
+    const mesh = new THREE.Mesh(waveGeometry(s.width), new THREE.MeshStandardMaterial({
+      color: 0x2a7ab0, emissive: 0x08253a, transparent: true, opacity: 0.82, roughness: 0.05, metalness: 0, side: THREE.DoubleSide, depthWrite: false,
+    }));
+    mesh.scale.set(1, 1.8, 1);
+    mesh.rotation.y = Math.atan2(-dir.z, dir.x);
+    mesh.renderOrder = 7;
+    this.scene.add(mesh);
+    this.startSweep('tidal', from.clone().addScaledVector(dir, 1), dir, s.length, s.speed, s.width, mesh, s.power);
+    this.at(1.2, () => {
+      sfx.rain();
+      this.startZone('rain', target, 11, 9);
+    });
+    this.onShake(0.5);
+  }
+
+  /** Wind: three tornadoes and a thunderstorm at once. */
+  private tempest(from: THREE.Vector3, dir: THREE.Vector3, target: THREE.Vector3) {
+    sfx.thunder();
+    this.startSweep('gale', from.clone().addScaledVector(dir, 1), dir, SPELLS.gale.length, SPELLS.gale.speed, 0, undefined, 2);
+    for (let k = 0; k < 3; k++) {
+      const a = (k / 3) * Math.PI * 2;
+      const p = target.clone().add(new THREE.Vector3(Math.cos(a) * 5, 0, Math.sin(a) * 5));
+      p.y = heightAt(p.x, p.z);
+      const swirl = new THREE.Vector3(-Math.sin(a), 0, Math.cos(a));
+      this.at(0.3 + k * 0.25, () => this.spawnTornado(p, swirl, 1));
+    }
+    this.at(0.6, () => this.startZone('storm', target, SPELLS.tempest.radius, SPELLS.tempest.life));
+    this.onShake(0.4);
+  }
+
+  private startSweep(kind: Sweep['kind'], origin: THREE.Vector3, dir: THREE.Vector3, max: number, speed: number, width: number, mesh?: THREE.Mesh, power = 1) {
+    this.sweeps.push({ kind, origin, dir, dist: 0, max, speed, width, hit: new Set(), mesh, next: 0, tick: 0, power });
   }
   private startZone(kind: Zone['kind'], pos: THREE.Vector3, r: number, life: number) {
     this.zones.push({ kind, pos: pos.clone(), r, life, max: life, tick: 0, strike: 0.3 });
@@ -755,7 +852,7 @@ export class SpellSystem {
             if (Math.hypot(e.center.x - pt.x, e.center.z - pt.z) < s.width + e.radius && !sw.hit.has(e)) {
               sw.hit.add(e);
               this.enemies.push(e, new THREE.Vector3(0, 5, 0));
-              this.enemies.damage(e, s.damage, 'ice');
+              this.enemies.damage(e, s.damage * sw.power, 'ice');
               this.enemies.freeze(e, s.freeze);
             }
           }
@@ -772,7 +869,7 @@ export class SpellSystem {
         for (const e of [...this.enemies.list]) {
           const rel = e.center.clone().sub(sw.origin);
           const along = rel.dot(sw.dir), lat = Math.abs(rel.dot(side));
-          if (lat > s.width / 2 + e.radius || along < sw.dist - 3 || along > sw.dist + 1.5) continue;
+          if (lat > sw.width / 2 + e.radius || along < sw.dist - 3 || along > sw.dist + 1.5) continue;
           // Caught in the wave: carried along with it
           e.knock.x = sw.dir.x * s.speed * 1.1;
           e.knock.z = sw.dir.z * s.speed * 1.1;
@@ -780,19 +877,19 @@ export class SpellSystem {
             sw.hit.add(e);
             this.enemies.soak(e, s.soak);
             this.enemies.push(e, new THREE.Vector3(0, 3, 0));
-            this.enemies.damage(e, s.damage, 'water');
+            this.enemies.damage(e, s.damage * sw.power, 'water');
           }
         }
         if (sw.tick <= 0) {
           sw.tick = 0.15;
-          this.D.damageSphere(front.clone().setY(front.y + 1), s.width * 0.45, 0.8, 4, sw.dir.clone().multiplyScalar(10));
-          this.onExtinguish(front, s.width / 2);
+          this.D.damageSphere(front.clone().setY(front.y + 1), sw.width * 0.45, 0.8, 4, sw.dir.clone().multiplyScalar(10));
+          this.onExtinguish(front, sw.width / 2);
         }
         for (let k = 0; k < 8; k++) {
-          const p = front.clone().addScaledVector(side, (Math.random() - 0.5) * s.width).add(new THREE.Vector3(0, 2.8 * fade + Math.random(), 0)).addScaledVector(sw.dir, 0.8);
+          const p = front.clone().addScaledVector(side, (Math.random() - 0.5) * sw.width).add(new THREE.Vector3(0, 2.8 * fade + Math.random(), 0)).addScaledVector(sw.dir, 0.8);
           this.mist.emit(p, { count: 1, color: 0xf2fbff, color2: 0x9fd2f0, alpha: 0.75, speed: 3, dir: sw.dir.clone().setY(0.8), spread: 0.6, life: 0.6, size: 0.4, gravity: 8, grow: 0.8 });
         }
-        this.gust = { pos: front, dir: sw.dir, strength: fade, r: s.width * 0.6 };
+        this.gust = { pos: front, dir: sw.dir, strength: fade, r: sw.width * 0.6 };
       } else {
         // Gale: a widening cone of wind
         const s = SPELLS.gale;
@@ -804,7 +901,7 @@ export class SpellSystem {
           if (along < 0 || along > sw.dist || lat > halfW + e.radius) continue;
           sw.hit.add(e);
           this.enemies.push(e, sw.dir.clone().multiplyScalar(s.push).setY(s.lift));
-          this.enemies.damage(e, s.damage, 'wind');
+          this.enemies.damage(e, s.damage * sw.power, 'wind');
         }
         if (sw.tick <= 0) {
           sw.tick = 0.08;
@@ -910,6 +1007,14 @@ export class SpellSystem {
 
   // ------------------------------------------------------------------ update
   update(dt: number) {
+    for (let i = this.later.length - 1; i >= 0; i--) {
+      const l = this.later[i];
+      l.t -= dt;
+      if (l.t <= 0) {
+        this.later.splice(i, 1);
+        l.fn();
+      }
+    }
     this.updateProjectiles(dt);
     this.updateTornadoes(dt);
     this.updateSweeps(dt);
@@ -1288,6 +1393,7 @@ export class SpellSystem {
   }
 
   clear() {
+    this.later = [];
     for (const p of this.projectiles) {
       this.scene.remove(p.mesh);
       if (p.marker) this.scene.remove(p.marker);

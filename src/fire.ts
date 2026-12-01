@@ -34,11 +34,11 @@ export class FireSystem {
   private readonly tmp = new THREE.Vector3();
 
   constructor(
-    scene: THREE.Scene,
-    private readonly terrain: Terrain,
-    private readonly D: Destructibles,
+    scene: THREE.Object3D,
+    private terrain: Terrain,
+    private D: Destructibles,
     private readonly particles: ParticleSystem,
-    private readonly grass: Grass,
+    private grass: Grass,
     private readonly smoke: ParticleSystem,
   ) {
     this.G = Math.ceil((2 * WORLD_R) / FIRE.cell);
@@ -50,6 +50,19 @@ export class FireSystem {
 
   private readonly wetUntil: Float32Array;
   private time = 0;
+
+  /** A new world: forget every fire and point at the new ground. */
+  setWorld(terrain: Terrain, D: Destructibles, grass: Grass) {
+    this.terrain = terrain;
+    this.D = D;
+    this.grass = grass;
+    this.state.fill(0);
+    this.timer.fill(0);
+    this.wetUntil.fill(0);
+    this.burning = [];
+    this.pieces.clear();
+    this.light.intensity = 0;
+  }
 
   /** Water / ice: put out fires within r and leave the ground too wet to burn for a while. */
   extinguish(at: THREE.Vector3, r: number) {

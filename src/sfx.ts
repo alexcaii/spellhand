@@ -155,4 +155,30 @@ export const sfx = {
     if (!ctx) return;
     [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => tone('triangle', f, f * 1.01, 0.35, 0.12), i * 110));
   },
+  /** Picking up a coin: a bright metallic ping (pitch rises with quick pickups). */
+  coin(streak = 0) {
+    const f = 1500 * Math.pow(1.06, Math.min(streak, 12));
+    tone('triangle', f, f * 1.01, 0.12, 0.07);
+    tone('sine', f * 2.01, f * 2.0, 0.22, 0.04);
+  },
+  /** Coins spilling out of a monster. */
+  jingle() {
+    for (let i = 0; i < 4; i++) setTimeout(() => tone('triangle', 1700 + Math.random() * 900, 1650, 0.08, 0.035), i * 45);
+  },
+  /** Buying something in the shop. */
+  buy() {
+    tone('triangle', 880, 880, 0.12, 0.1);
+    setTimeout(() => tone('triangle', 1320, 1320, 0.25, 0.1), 90);
+    hiss(0.25, 0.08, 8000, 5000, 'highpass');
+  },
+  /** Not enough coins. */
+  deny() {
+    tone('square', 240, 180, 0.18, 0.05);
+  },
+  /** Stepping through a portal. */
+  portal() {
+    tone('sine', 180, 900, 1.2, 0.16);
+    tone('sine', 270, 1350, 1.2, 0.08);
+    hiss(1.3, 0.3, 300, 6000, 'bandpass');
+  },
 };

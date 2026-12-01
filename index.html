@@ -15,12 +15,15 @@
 
     <div id="hud">
       <div id="topbar">
-        <div class="hp"><div id="hpFill"></div><span>♥ <b id="hpText">100</b></span></div>
-        <div class="stat"><span class="k">Score</span><b id="score">0</b></div>
-        <div class="stat"><span class="k">Kills</span><b id="kills">0</b></div>
+        <div class="hp"><div id="hpFill"></div><span>♥ <b id="hpText">200</b></span></div>
+        <div class="stat coins" title="Coins (carried this trip in brackets)"><span class="coin"></span><b id="coins">0</b><small id="carried"></small></div>
+        <div class="stat" id="handChip" title="Your hand"><span id="handIcon">🖐</span><b id="handName">Human Hand</b></div>
+        <div class="stat place"><b id="place">The Village</b><small id="wave"></small></div>
+        <div class="stat" title="Score this trip"><span class="k">Score</span><b id="score">0</b></div>
         <div class="stat" title="Pieces of the world destroyed"><span class="k">Rubble</span><b id="rubble">0</b></div>
-        <div class="stat"><b id="wave">Round 1/3 · 0/8</b></div>
+        <b id="kills" class="hidden">0</b>
       </div>
+      <div id="prompt" class="hidden"></div>
 
       <div id="reticle"><div class="charge"></div><div class="ring"></div><div class="x"></div></div>
       <div id="popups"></div>
@@ -40,6 +43,7 @@
         <div class="spell" data-spell="orb"><div class="icon"></div><div class="name"></div><div class="how"></div></div>
         <div class="spell rune" data-spell="runeA"><div class="icon"></div><div class="name"></div><div class="how"></div></div>
         <div class="spell rune" data-spell="runeB"><div class="icon"></div><div class="name"></div><div class="how"></div></div>
+        <div class="spell rune" data-spell="runeC"><div class="icon"></div><div class="name"></div><div class="how"></div></div>
       </div>
       <div id="hint"></div>
 
@@ -55,14 +59,14 @@
     <div id="menu" class="overlay">
       <div class="panel">
         <h1>Spellhand</h1>
-        <p class="tag">Gloomlings are pouring out of the old portal.<br />Defend the floating isle with nothing but your hands. Try not to level the village… or do.</p>
+        <p class="tag">Step through the village portals into four wild worlds. Blast monsters with your bare hands, grab their coins,<br />and trade up at the Hand Emporium: goblin, wizard, then demon hands, each with stronger magic and harder runes.</p>
         <div class="guide">
           <div><span>⌨️</span><b>WASD</b><small>Walk · Shift sprint</small></div>
           <div><span>☝️</span><b>Point</b><small>Element bolt</small></div>
           <div><span>✌️</span><b>Peace sign</b><small>Element strike on the circle</small></div>
           <div><span>✊</span><b>Fist → open</b><small>Big spell</small></div>
           <div><span>🖐</span><b>3 fingers</b><small>Next element: 🔥❄️💧🌪️</small></div>
-          <div><span>🤏</span><b>Pinch &amp; draw</b><small>◯ △ ⚡ 〰 runes — each element has 2</small></div>
+          <div><span>🤏</span><b>Pinch &amp; draw</b><small>◯ ☆ 🌀 runes, unlocked by better hands</small></div>
           <div><span>📖</span><b>Spell bar</b><small>Shows the current element's spells</small></div>
           <div><span>🎯</span><b>C key</b><small>Re-centre your hand · G graphics · M music</small></div>
         </div>
@@ -95,13 +99,32 @@
 
     <div id="gameover" class="overlay hidden">
       <div class="panel">
-        <h1>The isle has fallen</h1>
+        <h1>You fell</h1>
         <p id="overText" class="tag"></p>
-        <div class="buttons"><button id="btnRetry" class="primary">Play again</button></div>
-        <p class="status">…or hold an open palm ✋ to restart</p>
+        <div class="buttons"><button id="btnRetry" class="primary">Return to the village</button></div>
+        <p class="status">…or hold an open palm ✋</p>
         <div class="restart"><div id="restartProgress"></div></div>
       </div>
     </div>
+
+    <div id="shop" class="overlay hidden">
+      <div class="panel shop">
+        <div class="shopHead">
+          <h2>The Hand Emporium</h2>
+          <div class="stat coins"><span class="coin"></span><b id="shopCoins">0</b></div>
+          <button id="shopClose" title="Leave (E / Esc)">✕</button>
+        </div>
+        <p class="tag" id="shopQuote">"Fine hands, barely used. Bring coins, take power."</p>
+        <h3>Hands</h3>
+        <div id="shopHands" class="cards"></div>
+        <h3>Upgrades</h3>
+        <div id="shopUps" class="cards ups"></div>
+        <p class="status">Click to buy · E or Esc to leave · With the hand camera: point ☝️ at a card and pinch 🤏</p>
+      </div>
+      <div id="handCursor" class="hidden"></div>
+    </div>
+
+    <div id="fade" class="hidden"><div><h1 id="fadeTitle"></h1><p id="fadeSub"></p></div></div>
 
     <script type="module" src="/src/main.ts"></script>
   </body>

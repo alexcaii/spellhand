@@ -36,6 +36,13 @@ export class HandTracker {
   /** Hand position in the camera image (mirrored), 0..1, before calibration is applied. */
   readonly raw = { x: 0.5, y: 0.5 };
   /**
+   * The 21 hand joints in metres as you'd see them yourself (x right, y up, z toward you),
+   * relative to the wrist. Drives the 3D hand on screen.
+   */
+  readonly joints: [number, number, number][] = Array.from({ length: 21 }, () => [0, 0, 0]);
+  /** Which hand is in front of the camera. */
+  isLeft = false;
+  /**
    * Your comfortable resting hand position in camera space. When your hand is here, the game
    * treats it as "centre" (no turning, mid-distance target). Right-handed players usually rest
    * a bit right of their face, so the default leans right. Saved between visits.
@@ -131,6 +138,18 @@ export class HandTracker {
 
     const result = this.landmarker.detectForVideo(this.video, nowMs);
     const lm = result.landmarks[0];
+    const wl = result.worldLandmarks?.[0];
+    if (lm && wl) {
+      // The camera faces you, you look the other way: turn its view around (x and y flip, depth stays)
+      const w0 = wl[0];
+      for (let i = 0; i < 21; i++) {
+        const j = this.joints[i];
+        j[0] = -(wl[i].x - w0.x);
+        j[1] = -(wl[i].y - w0.y);
+        j[2] = wl[i].z - w0.z;
+      }
+      this.isLeft = result.handedness?.[0]?.[0]?.categoryName === 'Left';
+    }
     if (lm) {
       this.present = true;
       this.lostFrames = 0;

@@ -205,3 +205,75 @@ button:disabled { opacity: 0.5; cursor: wait; transform: none; }
 .quality span { opacity: 0.75; margin-right: 4px; }
 .quality button { padding: 5px 12px; font-size: 13px; border-radius: 999px; opacity: 0.7; }
 .quality button.on { opacity: 1; outline: 2px solid #ffe28a; outline-offset: 1px; }
+
+/* ---------------------------------------------------------------- v6: coins, places, shop, travel */
+.coin {
+  display: inline-block; width: 16px; height: 16px; border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #fff6c8, #ffd04a 40%, #c08414 75%, #8a5a08);
+  box-shadow: 0 0 8px rgba(255, 200, 80, 0.7), inset 0 0 0 1.5px rgba(120, 70, 0, 0.6);
+}
+.stat.coins b { color: #ffe28a; }
+.stat small { opacity: 0.75; font-size: 12px; }
+#carried { color: #ffe28a; }
+.stat.place b { color: var(--place, #ffe28a); }
+#handChip b { font-size: 13px; }
+#topbar .stat.bump { animation: bump 0.35s ease-out; }
+@keyframes bump { 40% { transform: scale(1.15); } }
+
+#prompt {
+  position: absolute; left: 50%; bottom: 190px; transform: translateX(-50%);
+  background: var(--panel); border: 1px solid var(--gold); border-radius: 999px; padding: 10px 22px;
+  font-weight: 800; box-shadow: 0 0 22px rgba(255, 215, 122, 0.35); white-space: nowrap;
+}
+#prompt .bar { height: 4px; border-radius: 2px; background: rgba(255, 255, 255, 0.15); margin-top: 6px; overflow: hidden; }
+#prompt .bar i { display: block; height: 100%; width: 0; background: var(--gold); }
+
+.spell.locked { opacity: 0.42; filter: grayscale(0.8); }
+.spell.locked .how { color: #ffb0b0; opacity: 1; }
+
+#fade {
+  position: fixed; inset: 0; display: grid; place-items: center; text-align: center; pointer-events: none;
+  background: radial-gradient(ellipse at center, #1a0f3a 0%, #05030c 75%); opacity: 0; transition: opacity 0.55s ease;
+}
+#fade.show { opacity: 1; }
+#fade h1 {
+  margin: 0; font-family: 'Cinzel', serif; font-weight: 900; font-size: clamp(36px, 8vw, 72px); letter-spacing: 2px;
+  color: var(--place, #ffe28a); text-shadow: 0 0 30px var(--place, #ff8ad8);
+}
+#fade p { margin: 8px 0 0; opacity: 0.85; font-size: 18px; }
+
+.panel.shop { width: min(980px, 100%); max-height: calc(100vh - 32px); overflow: auto; text-align: left; padding: 22px 26px; }
+.shopHead { display: flex; align-items: center; gap: 14px; }
+.shopHead h2 { margin: 0; flex: 1; font-size: 30px; }
+.shopHead button { padding: 6px 14px; }
+.panel.shop .tag { font-style: italic; opacity: 0.75; margin: 6px 0 10px; }
+.panel.shop h3 { font-family: 'Cinzel', serif; margin: 14px 0 8px; color: #e8c8ff; letter-spacing: 1px; }
+.cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+.card {
+  position: relative; border-radius: 16px; padding: 10px 10px 12px; background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--edge); display: flex; flex-direction: column; gap: 6px; transition: transform 0.12s, border-color 0.12s, box-shadow 0.12s;
+}
+.card.hover, .card:hover { transform: translateY(-3px); border-color: var(--gold); box-shadow: 0 0 18px rgba(255, 215, 122, 0.35); }
+.card .pic { height: 132px; border-radius: 12px; background: radial-gradient(circle at 50% 40%, rgba(255, 255, 255, 0.14), rgba(0, 0, 0, 0.25)); display: grid; place-items: center; overflow: hidden; }
+.card .pic img { width: 100%; height: 100%; object-fit: contain; }
+.card .pic span { font-size: 54px; }
+.card b { font-family: 'Cinzel', serif; font-size: 16px; }
+.card small { opacity: 0.8; line-height: 1.35; min-height: 3.9em; }
+.card .stats { font-size: 12px; opacity: 0.85; }
+.card button { padding: 8px 12px; font-size: 14px; margin-top: auto; }
+.card button.buy { background: linear-gradient(135deg, #ffd77a, #ff9a4a); color: #2a1400; border: none; }
+.card button.equip { background: linear-gradient(135deg, #9fe8ff, #8a6bff); border: none; }
+.card button[disabled] { opacity: 0.5; cursor: not-allowed; }
+.card.equipped { border-color: #9fe8ff; box-shadow: 0 0 16px rgba(159, 232, 255, 0.35); }
+.card.equipped::after { content: 'Equipped'; position: absolute; top: 10px; right: 10px; font-size: 11px; font-weight: 800; background: #9fe8ff; color: #102030; border-radius: 6px; padding: 2px 6px; }
+.cards.ups .card .pic { height: 56px; }
+.cards.ups .card .pic span { font-size: 34px; }
+.pips { display: flex; gap: 4px; }
+.pips i { width: 14px; height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.18); }
+.pips i.on { background: var(--gold); box-shadow: 0 0 6px var(--gold); }
+#handCursor {
+  position: fixed; left: 0; top: 0; width: 26px; height: 26px; margin: -13px 0 0 -13px; border-radius: 50%;
+  border: 3px solid #fff; box-shadow: 0 0 14px #9fe8ff; pointer-events: none; z-index: 5; transition: background 0.1s;
+}
+#handCursor.pinch { background: rgba(255, 215, 122, 0.8); }
+@media (max-width: 860px) { .cards { grid-template-columns: repeat(2, 1fr); } }

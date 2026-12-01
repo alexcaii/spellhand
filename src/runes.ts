@@ -1,8 +1,13 @@
 /**
  * Rune drawing: recognise shapes drawn in the air (or with the mouse).
- * Uses the "$1 Unistroke Recognizer" (Wobbrock et al.): resample the stroke,
- * rotate/scale/centre it, then compare against templates.
- * To add a rune, add a template in addDefaults() and handle its name in main.ts.
+ * Three runes, from simple to hard, unlocked by better hands:
+ *   ◯ circle  (Goblin Hand)  one smooth loop
+ *   ☆ star    (Wizard Hand)  a five-pointed star in one stroke
+ *   ꩜ spiral  (Demon Hand)   two turns winding in (or out)
+ * Instead of matching templates, the stroke is measured: how much it turns in total,
+ * how many sharp corners it has, whether it ends where it began, and whether it winds
+ * in toward its centre. That makes it forgiving of wobbly hand-tracking and any size,
+ * rotation or drawing direction.
  */
 
 export interface Pt {
@@ -12,25 +17,24 @@ export interface Pt {
 export interface RuneResult {
   name: string;
   score: number; // 0..1, higher is a better match
+  /** Why it was rejected (for hints). */
+  why?: string;
 }
 
-const NUM = 64;
-const SQ = 250;
-const HALF_DIAG = 0.5 * Math.sqrt(2 * SQ * SQ);
-const RANGE = (45 * Math.PI) / 180;
-const PREC = (2 * Math.PI) / 180;
-const PHI = 0.5 * (-1 + Math.sqrt(5));
+/** Tuning for the rune reader. */
+export const RUNE = {
+  cornerTurn: 1.35, // radians turned within a few samples to count as a sharp corner (~77°)
+  circleTurns: [0.72, 1.45], // full turns a circle may make
+  spiralTurns: 1.3, // at least this many turns for a spiral
+  spiralRatio: 1.7, // outer radius ÷ inner radius
+  closeGap: 0.45, // ends this close (× size) count as closed
+};
 
 const dist = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.y - b.y);
 export function pathLength(pts: Pt[]) {
   let d = 0;
   for (let i = 1; i < pts.length; i++) d += dist(pts[i - 1], pts[i]);
   return d;
-}
-function centroid(pts: Pt[]): Pt {
-  let x = 0, y = 0;
-  for (const p of pts) { x += p.x; y += p.y; }
-  return { x: x / pts.length, y: y / pts.length };
 }
 function resample(input: Pt[], n: number): Pt[] {
   const pts = input.map((p) => ({ ...p }));
@@ -49,190 +53,91 @@ function resample(input: Pt[], n: number): Pt[] {
   while (out.length < n) out.push(pts[pts.length - 1]);
   return out.slice(0, n);
 }
-function rotateBy(pts: Pt[], a: number): Pt[] {
-  const c = centroid(pts), cos = Math.cos(a), sin = Math.sin(a);
-  return pts.map((p) => ({ x: (p.x - c.x) * cos - (p.y - c.y) * sin + c.x, y: (p.x - c.x) * sin + (p.y - c.y) * cos + c.y }));
-}
-function normalize(raw: Pt[]): Pt[] {
-  let pts = resample(raw, NUM);
-  const c = centroid(pts);
-  pts = rotateBy(pts, -Math.atan2(c.y - pts[0].y, c.x - pts[0].x));
-  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-  for (const p of pts) {
-    minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x);
-    minY = Math.min(minY, p.y); maxY = Math.max(maxY, p.y);
-  }
-  const big = Math.max(maxX - minX, maxY - minY, 1e-6);
-  const w = Math.max(maxX - minX, big * 0.3), h = Math.max(maxY - minY, big * 0.3);
-  pts = pts.map((p) => ({ x: (p.x * SQ) / w, y: (p.y * SQ) / h }));
-  const c2 = centroid(pts);
-  return pts.map((p) => ({ x: p.x - c2.x, y: p.y - c2.y }));
-}
-function pathDistance(a: Pt[], b: Pt[]) {
-  let d = 0;
-  for (let i = 0; i < a.length; i++) d += dist(a[i], b[i]);
-  return d / a.length;
-}
-function distanceAtAngle(pts: Pt[], t: Pt[], a: number) {
-  return pathDistance(rotateBy(pts, a), t);
-}
-function distanceAtBestAngle(pts: Pt[], t: Pt[]) {
-  let a = -RANGE, b = RANGE;
-  let x1 = PHI * a + (1 - PHI) * b, f1 = distanceAtAngle(pts, t, x1);
-  let x2 = (1 - PHI) * a + PHI * b, f2 = distanceAtAngle(pts, t, x2);
-  while (Math.abs(b - a) > PREC) {
-    if (f1 < f2) {
-      b = x2; x2 = x1; f2 = f1;
-      x1 = PHI * a + (1 - PHI) * b; f1 = distanceAtAngle(pts, t, x1);
-    } else {
-      a = x1; x1 = x2; f1 = f2;
-      x2 = (1 - PHI) * a + PHI * b; f2 = distanceAtAngle(pts, t, x2);
-    }
-  }
-  return Math.min(f1, f2);
-}
-
-/** Turn a polyline of corner points into a dense stroke. */
-function poly(corners: number[][], steps = 16): Pt[] {
-  const out: Pt[] = [];
-  for (let i = 0; i < corners.length - 1; i++) {
-    for (let k = 0; k < steps; k++) {
-      const t = k / steps;
-      out.push({ x: corners[i][0] + (corners[i + 1][0] - corners[i][0]) * t, y: corners[i][1] + (corners[i + 1][1] - corners[i][1]) * t });
-    }
-  }
-  const last = corners[corners.length - 1];
-  out.push({ x: last[0], y: last[1] });
-  return out;
-}
-function circle(start: number, dir: 1 | -1): Pt[] {
-  return Array.from({ length: 48 }, (_, i) => {
-    const a = start + dir * (i / 44) * Math.PI * 2; // slightly over a full turn
-    return { x: Math.cos(a) * 100, y: Math.sin(a) * 100 };
-  });
-}
-
-function bounds(pts: Pt[]) {
-  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-  for (const p of pts) {
-    minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x);
-    minY = Math.min(minY, p.y); maxY = Math.max(maxY, p.y);
-  }
-  return { w: maxX - minX, h: maxY - minY };
-}
-
-/** Light smoothing so hand-tracking jitter doesn't count as wiggles. */
-function smooth(pts: Pt[]): Pt[] {
+/** Light smoothing so hand-tracking jitter doesn't count as corners. */
+function smooth(pts: Pt[], k = 2): Pt[] {
   return pts.map((_, i) => {
     let x = 0, y = 0, n = 0;
-    for (let k = Math.max(0, i - 2); k <= Math.min(pts.length - 1, i + 2); k++) { x += pts[k].x; y += pts[k].y; n++; }
+    for (let j = Math.max(0, i - k); j <= Math.min(pts.length - 1, i + k); j++) { x += pts[j].x; y += pts[j].y; n++; }
     return { x: x / n, y: y / n };
   });
 }
+const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
-/** How many times the stroke turns back along one axis (ignoring moves smaller than `min`). */
-function reversals(pts: Pt[], axis: 'x' | 'y', min: number) {
-  let dir = 0, count = 0;
-  let hi = pts[0][axis], lo = hi;
+export interface StrokeInfo {
+  /** Signed total turning, in full turns. */
+  turns: number;
+  corners: number;
+  closed: boolean;
+  /** Radius at the wide end ÷ radius at the narrow end (spirals wind in). */
+  ratio: number;
+}
+
+/** Measure a stroke (exported for the dev console / tests). */
+export function measure(raw: Pt[]): StrokeInfo {
+  const N = 72;
+  const pts = smooth(resample(smooth(raw, 1), N), 1);
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   for (const p of pts) {
-    const v = p[axis];
-    if (dir === 0) {
-      hi = Math.max(hi, v);
-      lo = Math.min(lo, v);
-      if (hi - v > min) { dir = -1; lo = v; }
-      else if (v - lo > min) { dir = 1; hi = v; }
-    } else if (dir === 1) {
-      if (v > hi) hi = v;
-      else if (hi - v > min) { count++; dir = -1; lo = v; }
-    } else {
-      if (v < lo) lo = v;
-      else if (v - lo > min) { count++; dir = 1; hi = v; }
-    }
+    minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x);
+    minY = Math.min(minY, p.y); maxY = Math.max(maxY, p.y);
   }
-  return count;
-}
-
-function isClosed(pts: Pt[]) {
-  const { w, h } = bounds(pts);
-  return dist(pts[0], pts[pts.length - 1]) < 0.35 * Math.max(w, h);
-}
-
-/** Zig-zag / wave detection for open strokes. Returns null if it's not clearly either. */
-function openStroke(raw: Pt[]): RuneResult | null {
-  const pts = smooth(raw);
-  const { w, h } = bounds(pts);
-  const size = Math.max(w, h);
-  if (size <= 0 || dist(pts[0], pts[pts.length - 1]) < 0.6 * size) return null;
-  const rx = reversals(pts, 'x', 0.14 * w + 0.04 * size); // left-right turns
-  const ry = reversals(pts, 'y', 0.14 * h + 0.04 * size); // up-down turns
-  // ⚡ drawn top-to-bottom: turns left/right at least twice, and is taller than (or about as tall as) it is wide
-  const zig = rx >= 2 && h >= w * 0.7 && ry <= 1;
-  // 〰 / W drawn sideways: turns up/down at least twice, wider than (or about as wide as) it is tall
-  const wave = ry >= 2 && w >= h * 0.7 && rx <= 1;
-  if (zig && !wave) return { name: 'zigzag', score: 0.92 };
-  if (wave && !zig) return { name: 'wave', score: 0.92 };
-  if (zig && wave) return { name: h > w ? 'zigzag' : 'wave', score: 0.85 };
-  return null;
+  const size = Math.max(maxX - minX, maxY - minY, 1e-6);
+  const dirs: number[] = [];
+  for (let i = 0; i < N - 1; i++) dirs.push(Math.atan2(pts[i + 1].y - pts[i].y, pts[i + 1].x - pts[i].x));
+  const turn: number[] = [];
+  for (let i = 0; i < dirs.length - 1; i++) turn.push(wrap(dirs[i + 1] - dirs[i]));
+  const total = turn.reduce((a, b) => a + b, 0);
+  const sum = (a: number, b: number) => {
+    let t = 0;
+    for (let i = Math.max(0, a); i <= Math.min(turn.length - 1, b); i++) t += turn[i];
+    return t;
+  };
+  // A corner turns a lot in a few samples, with straight-ish stroke on both sides of it
+  // (that's what separates a star's points from the tight middle of a spiral).
+  let corners = 0;
+  let last = -99;
+  for (let i = 0; i < turn.length; i++) {
+    const w = Math.abs(sum(i - 2, i + 2));
+    if (w < RUNE.cornerTurn) continue;
+    const sides = (Math.abs(sum(i - 8, i - 3)) + Math.abs(sum(i + 3, i + 8))) / 2;
+    if (sides > w * 0.45) continue;
+    // Only the strongest sample of each corner counts
+    if (Math.abs(sum(i - 3, i + 1)) > w || Math.abs(sum(i - 1, i + 3)) > w) continue;
+    if (i - last < 4) continue;
+    corners++;
+    last = i;
+  }
+  let cx = 0, cy = 0;
+  for (const p of pts) { cx += p.x; cy += p.y; }
+  cx /= N; cy /= N;
+  const r = pts.map((p) => Math.hypot(p.x - cx, p.y - cy));
+  const k = Math.round(N * 0.15);
+  const head = r.slice(0, k).reduce((a, b) => a + b, 0) / k;
+  const tail = r.slice(-k).reduce((a, b) => a + b, 0) / k;
+  return {
+    turns: total / (Math.PI * 2),
+    corners,
+    closed: dist(pts[0], pts[N - 1]) < RUNE.closeGap * size,
+    ratio: Math.max(head, tail) / Math.max(1e-6, Math.min(head, tail)),
+  };
 }
 
 export class RuneRecognizer {
-  private readonly templates: { name: string; pts: Pt[] }[] = [];
-
-  constructor() {
-    // ⚡ Lightning bolt: zig-zag, drawn top to bottom (and its mirror / reverse)
-    const bolts = [
-      [[60, 0], [12, 60], [55, 56], [6, 125]],
-      [[0, 0], [48, 60], [5, 56], [54, 125]],
-      [[50, 0], [5, 50], [50, 50], [0, 110]],
-      [[0, 0], [45, 50], [0, 50], [45, 110]],
-    ];
-    for (const b of bolts) {
-      this.add('zigzag', poly(b));
-      this.add('zigzag', poly([...b].reverse()));
-    }
-    // ◯ Circle, either direction, starting anywhere common
-    for (const start of [-Math.PI / 2, 0, Math.PI / 2, Math.PI]) {
-      this.add('circle', circle(start, 1));
-      this.add('circle', circle(start, -1));
-    }
-    // △ Triangle, from the top or a bottom corner, either direction
-    const tri = [[50, 0], [100, 88], [0, 88]];
-    for (let k = 0; k < 3; k++) {
-      const c = [...tri.slice(k), ...tri.slice(0, k)];
-      this.add('triangle', poly([...c, c[0]], 20));
-      this.add('triangle', poly([...c, c[0]].reverse(), 20));
-    }
-    // 〰 Wave: a sideways S-curve (1–2 full waves), either direction
-    for (const periods of [1, 1.25, 1.5, 1.75, 2]) {
-      const w = Array.from({ length: 60 }, (_, i) => ({ x: (i / 59) * 200, y: 35 * Math.sin((i / 59) * Math.PI * 2 * periods) }));
-      this.add('wave', w);
-      this.add('wave', [...w].reverse());
-      this.add('wave', w.map((p) => ({ x: p.x, y: -p.y })));
-      this.add('wave', [...w].reverse().map((p) => ({ x: p.x, y: -p.y })));
-    }
-  }
-
-  add(name: string, pts: Pt[]) {
-    this.templates.push({ name, pts: normalize(pts) });
-  }
-
   recognize(raw: Pt[]): RuneResult {
-    if (raw.length < 5) return { name: 'none', score: 0 };
-    // Open strokes (ends far apart) that wiggle back and forth are a zig-zag or a wave.
-    // Template matching alone mixes these two up (it ignores which way you drew them),
-    // so decide by direction: wiggles stacked downward = ⚡ zig-zag, wiggles going sideways = 〰 wave.
-    const open = openStroke(raw);
-    if (open) return open;
-    const closed = isClosed(raw);
-    const pts = normalize(raw);
-    let best = Infinity, name = 'none';
-    for (const t of this.templates) {
-      // Closed loops can only be circles/triangles; open ones anything
-      if (closed && t.name !== 'circle' && t.name !== 'triangle') continue;
-      const d = distanceAtBestAngle(pts, t.pts);
-      if (d < best) { best = d; name = t.name; }
-    }
-    return { name, score: 1 - best / HALF_DIAG };
+    if (raw.length < 6) return { name: 'none', score: 0 };
+    const m = measure(raw);
+    const turns = Math.abs(m.turns);
+    // ☆ five sharp points; a perfect star turns twice around
+    if (m.corners >= 4 && turns > 1.4 && turns < 2.8) return { name: 'star', score: m.corners === 5 ? 0.95 : 0.85 };
+    // ꩜ winds around and in toward the middle
+    if (m.corners <= 2 && turns >= RUNE.spiralTurns && m.ratio >= RUNE.spiralRatio) return { name: 'spiral', score: 0.9 };
+    // ◯ one smooth loop that comes back to the start
+    if (m.corners <= 1 && turns >= RUNE.circleTurns[0] && turns <= RUNE.circleTurns[1] && (m.closed || turns >= 0.95) && m.ratio < RUNE.spiralRatio + 0.4) return { name: 'circle', score: 0.92 };
+    let why = 'Try again';
+    if (m.corners >= 3 && turns < 1.4) why = m.corners === 3 ? 'That looks like a triangle — draw a five-pointed star ☆' : 'Not quite a star — keep the points sharp';
+    else if (turns > RUNE.circleTurns[1] && m.ratio < RUNE.spiralRatio) why = 'Spiral inward — make each loop smaller';
+    else if (turns < RUNE.circleTurns[0]) why = 'Close the loop all the way round';
+    return { name: 'none', score: 0, why };
   }
 }
 
