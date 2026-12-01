@@ -9,7 +9,7 @@ A browser game where you walk around a floating island village and cast spells w
 You need [Node.js](https://nodejs.org) 20.19+ or 22.12+.
 
 ```bash
-git clone <this repo's URL>
+git clone https://github.com/alexcaii/spellhand.git
 cd spellhand
 npm install
 npm run dev
