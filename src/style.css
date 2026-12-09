@@ -272,8 +272,23 @@ button:disabled { opacity: 0.5; cursor: wait; transform: none; }
 .pips i { width: 14px; height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.18); }
 .pips i.on { background: var(--gold); box-shadow: 0 0 6px var(--gold); }
 #handCursor {
-  position: fixed; left: 0; top: 0; width: 26px; height: 26px; margin: -13px 0 0 -13px; border-radius: 50%;
-  border: 3px solid #fff; box-shadow: 0 0 14px #9fe8ff; pointer-events: none; z-index: 5; transition: background 0.1s;
+  position: fixed; left: 0; top: 0; width: 44px; height: 44px; margin: -22px 0 0 -22px; border-radius: 50%;
+  border: 4px solid #fff; box-shadow: 0 0 18px #9fe8ff, inset 0 0 10px #9fe8ff; pointer-events: none; z-index: 5;
+  transition: background 0.1s, transform 0.05s;
 }
-#handCursor.pinch { background: rgba(255, 215, 122, 0.8); }
+#handCursor span {
+  position: absolute; left: 50px; top: 8px; white-space: nowrap; font-size: 13px; font-weight: 800;
+  background: rgba(20, 10, 40, 0.8); border-radius: 8px; padding: 2px 8px;
+}
+#handCursor.pinch { background: rgba(255, 215, 122, 0.85); border-color: var(--gold); }
+#handCursor.over span { color: var(--gold); }
+.card button.hover { outline: 3px solid #fff; outline-offset: 2px; }
+.handhelp { display: flex; gap: 14px; align-items: center; background: rgba(159, 232, 255, 0.12); border: 1px solid rgba(159, 232, 255, 0.45); border-radius: 14px; padding: 10px 14px; margin: 4px 0 6px; }
+.pinchdemo { position: relative; width: 54px; height: 40px; flex: none; }
+.pinchdemo i { position: absolute; width: 16px; height: 16px; border-radius: 50%; background: #ffd9b8; box-shadow: 0 0 8px #ffd77a; top: 12px; }
+.pinchdemo .t { left: 2px; animation: pinchT 1.4s ease-in-out infinite; }
+.pinchdemo .f { right: 2px; animation: pinchF 1.4s ease-in-out infinite; }
+@keyframes pinchT { 40%, 60% { left: 15px; } }
+@keyframes pinchF { 40%, 60% { right: 15px; } }
+#shopLeave { margin-top: 12px; padding: 12px 28px; }
 @media (max-width: 860px) { .cards { grid-template-columns: repeat(2, 1fr); } }

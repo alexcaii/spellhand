@@ -16,7 +16,7 @@ export const WATER = {
  *  - mirror-like sky reflections at glancing angles (Fresnel), sun glints
  *  - lapping foam lines along the shore
  */
-export function createPond(normalMap: THREE.Texture, cx: number, cz: number, radius: number) {
+export function createPond(normalMap: THREE.Texture, cx: number, cz: number, radius: number, colors?: [number, number]) {
   const size = radius * 2 + 1;
   const seg = 72;
   const geo = new THREE.PlaneGeometry(size, size, seg, seg).rotateX(-Math.PI / 2);
@@ -28,8 +28,8 @@ export function createPond(normalMap: THREE.Texture, cx: number, cz: number, rad
   normalMap.repeat.set(5, 5);
   const uniforms = {
     uTime: { value: 0 },
-    uShallow: { value: new THREE.Color(WATER.shallow) },
-    uDeep: { value: new THREE.Color(WATER.deep) },
+    uShallow: { value: new THREE.Color(colors?.[0] ?? WATER.shallow) },
+    uDeep: { value: new THREE.Color(colors?.[1] ?? WATER.deep) },
     uFullDepth: { value: WATER.fullDepth },
     uRadius: { value: radius },
   };

@@ -92,7 +92,12 @@ vec3 gc = texture2D(uColor, tuv).rgb;
 float dry = smoothstep(0.35, 0.95, 0.5 + 0.5 * sin(wp.x * 0.083 + 1.7) * sin(wp.y * 0.067 - 0.4) + 0.3 * sin(wp.x * 0.21 + wp.y * 0.17));
 gc = mix(gc, gc * vec3(1.32, 1.12, 0.62), dry * 0.65);
 gc = mix(gc, vec3(0.62, 0.56, 0.3), step(0.94, r3) * 0.6);
-vGrassColor = mix(gc * 0.5, gc * 1.18 + vec3(0.03, 0.05, 0.0), h) * (0.85 + r2 * 0.3);
+// Painted look: deep roots, warm sunlit tips, and bright bands of wind sweeping across the field
+vec3 tip = gc * vec3(1.32, 1.28, 0.82) + vec3(0.05, 0.07, 0.0);
+float wave = sin(dot(wp, normalize(uWind) * 0.32) - uTime * 2.1 + sin(wp.x * 0.045 + wp.y * 0.03) * 2.5);
+float shimmer = smoothstep(0.55, 1.0, wave * 0.5 + 0.5);
+vGrassColor = mix(gc * 0.55, tip, h) * (0.88 + r2 * 0.24);
+vGrassColor += vec3(0.16, 0.18, 0.07) * shimmer * h * h;
 `;
 
 export class Grass {
@@ -122,7 +127,9 @@ export class Grass {
         const height = g.height;
         const hx = H[Math.min(N - 1, id + 1)] - H[Math.max(0, id - 1)];
         const hz = H[Math.min(N * N - 1, id + N)] - H[Math.max(0, id - N)];
-        if (Math.hypot(hx, hz) / (2 * CELL) > 0.8) density *= 0.35;
+        const slope = Math.hypot(hx, hz) / (2 * CELL);
+        if (g.bareSlope !== undefined && slope > g.bareSlope) density = 0;
+        else if (slope > 0.8) density *= 0.35;
         this.mask[id * 2] = Math.round(Math.max(0, Math.min(1, density)) * 255);
         this.mask[id * 2 + 1] = Math.round(Math.max(0, Math.min(1, height / 2.5)) * 255);
       }

@@ -49,9 +49,11 @@ Each trip builds a fresh layout. Tune a world's difficulty and rewards in `WILD_
 | 🧙 Wizard | 1200 | ×2.8 | **☆ star** runes |
 | 😈 Demon | 4000 | ×4.5 | **🌀 spiral** runes: world-ending spells |
 
-Upgrades: **Power** (+15% damage), **Vitality** (+40 max health), **Haste** (−8% cooldowns), **Greed** (+20% coins, coins fly to you from further away). Owned hands can be swapped any time. Prices and power live in `HANDS` and `UPGRADES` in `src/progress.ts`. Progress is saved in the browser.
+Upgrades: **Power** (+15% damage), **Vitality** (+40 max health), **Haste** (−8% cooldowns), **Greed** (+20% coins, coins fly to you from further away). Owned hands can be swapped any time. Prices and power live in `HANDS` and `UPGRADES` in `src/progress.ts`. Progress is saved in the browser. **For testing, a new save starts with 9,999 coins and every portal open** (`START_COINS` and `START_CLEARED` in `src/progress.ts`; set both to 0 for the real game).
 
-The hands are sculpted in code. Each is a smooth surface with real knuckles, finger pads, nails or claws, pores, knuckle wrinkles, palm lines and veins, rigged with 17 bones that follow the 21 joints the camera tracks. With the mouse, the hand acts out each gesture.
+The hands are soft cartoon hands sculpted in code (chunky fingers, big thumb; the goblin and demon get claws, the wizard rings and glowing tattoos), rigged with 17 bones that follow the 21 joints the camera tracks. With the camera, the hand on screen also moves to wherever your real hand is, comes closer when you pull your hand toward you and moves away when you push it toward the camera, and pinches all the way closed when you do. With the mouse, it acts out each gesture.
+
+**Buying with your hand:** in the shop a ring follows your palm. Put it on a card, then touch your thumb and index fingertip together 🤏 to click. Make a fist ✊ to leave. After you leave, the shop won't reopen until you lower your hand or step away.
 
 ## Controls
 
@@ -65,6 +67,7 @@ The hands are sculpted in code. Each is a smooth surface with real knuckles, fin
 | ✊ Fist, then open hand | hold `R` or the middle mouse button, release | Element **big spell** (Goblin Hand+) |
 | 🤏 Pinch and draw a rune | right-drag | Element **rune spell** (needs a hand that can hold it) |
 | ✋ Hold an open palm near the shop | `E` near the shop | Open the Hand Emporium (in the shop: point and pinch to buy) |
+| 👃 Put your index fingertip on your nose for a moment, then pinch and snap your finger open | `B`, then click | Pick a booger and flick it at a monster (big damage, sticky) |
 | — | `C` | Re-centre your hand |
 | — | `G` | Graphics quality: Auto → Low → Medium → High |
 | — | `M` | Music on/off |
@@ -75,14 +78,14 @@ The **target circle** on the ground shows where strikes and most runes land. Rai
 
 | | 🔥 Fire | ❄️ Ice | 💧 Water | 🌪️ Wind |
 |---|---|---|---|---|
-| ☝️ Bolt | Fire Bolt | Ice Shard (3 hits = frozen) | Water Jet (rapid, arcs) | Wind Blade (passes through, shoves) |
+| ☝️ Bolt | Fire Bolt | Ice Shard (3 hits = frozen) | Water Jet (arcs, soaks) | Wind Blade (passes through, shoves) |
 | ✌️ Strike | Flame Pillar | Icicle Drop (freezes) | Geyser (launches up, soaks) | Lightning |
 | ✊→✋ Big spell | Fireball | Frost Nova (ice spikes) | Tidal Burst | Tornado |
 | ◯ Circle rune | Sun Beam (burning beam) | Glacier (line of ice spikes) | Tidal Wave (carries monsters away) | Gale (cone of wind) |
 | ☆ Star rune | Meteor | Blizzard (freezing snowstorm) | Rain Storm (soaks, puts out fire) | Thunderstorm |
 | 🌀 Spiral rune | **Inferno** (meteor shower) | **Absolute Zero** (everything freezes, glaciers burst out in a star) | **Tsunami** (a towering wave, then rain) | **Tempest** (three tornadoes and a storm) |
 
-**Drawing runes:** ◯ is one smooth loop back to the start. ☆ is a five-pointed star in one stroke (keep the points sharp). 🌀 winds round twice, getting smaller (or bigger). Size, rotation and direction don't matter. If it doesn't take, the game tells you what to fix.
+**Drawing runes:** with the camera, your hand moves twice as far as the rune it draws, for calm, precise strokes (like mouse sensitivity; change it with `RUNE_DRAW.sensitivity` in `src/main.ts`). ◯ is one smooth loop back to the start. ☆ is a five-pointed star in one stroke (keep the points sharp). 🌀 winds round twice, getting smaller (or bigger). Size, rotation and direction don't matter. If it doesn't take, the game tells you what to fix.
 
 **Combos:** frozen monsters take double damage (fire melts them instead) · wet monsters take double lightning and it chains to every wet monster · wet + one Ice Shard = instant freeze · tornadoes through fire become fire tornadoes · rain and ice put fires out, wind spreads them.
 

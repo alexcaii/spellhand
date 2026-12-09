@@ -47,10 +47,14 @@ export interface Save {
   trips: number;
 }
 
-const KEY = 'spellhand.save.v2';
+const KEY = 'spellhand.save.v3';
+/** Coins a brand-new save starts with. 9999 while testing the shop; set to 0 for the real game. */
+export const START_COINS = 9999;
+/** Worlds open from the start (0 = only the first; 4 = all of them). 4 while testing; set to 0 for the real game. */
+export const START_CLEARED = 4;
 
 export function freshSave(): Save {
-  return { coins: 0, hand: 'human', owned: ['human'], up: { power: 0, vitality: 0, haste: 0, greed: 0 }, cleared: 0, kills: 0, trips: 0 };
+  return { coins: START_COINS, hand: 'human', owned: ['human'], up: { power: 0, vitality: 0, haste: 0, greed: 0 }, cleared: START_CLEARED, kills: 0, trips: 0 };
 }
 
 export function loadSave(): Save {
@@ -62,7 +66,7 @@ export function loadSave(): Save {
       if (Array.isArray(v.owned)) s.owned = HAND_ORDER.filter((h) => h === 'human' || v.owned.includes(h));
       if (HAND_ORDER.includes(v.hand) && s.owned.includes(v.hand)) s.hand = v.hand;
       for (const k of UPGRADE_ORDER) if (typeof v.up?.[k] === 'number') s.up[k] = Math.min(UPGRADES[k].costs.length, Math.max(0, v.up[k] | 0));
-      if (typeof v.cleared === 'number') s.cleared = Math.max(0, Math.min(4, v.cleared | 0));
+      if (typeof v.cleared === 'number') s.cleared = Math.max(START_CLEARED, Math.min(4, v.cleared | 0));
       if (typeof v.kills === 'number') s.kills = v.kills | 0;
       if (typeof v.trips === 'number') s.trips = v.trips | 0;
     }

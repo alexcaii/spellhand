@@ -57,22 +57,23 @@ interface SkinLook {
   nailCoat: number;
 }
 
+/** Soft cartoon skins: smooth, warm, a gentle rim of light. */
 const LOOKS: Record<HandTier, SkinLook> = {
   human: {
-    skin: 0xe2a98c, skin2: 0xc98466, nail: 0xf0c4b4, roughness: 0.52, sheen: 0.45, sheenColor: 0xffb090,
-    sss: [0.55, 0.12, 0.06], bump: 1, veins: 0.6, spots: 0, scales: 0, runes: [0, 0, 0], cracks: [0, 0, 0], nailCoat: 0.9,
+    skin: 0xffcfb2, skin2: 0xf6a688, nail: 0xffe8e0, roughness: 0.6, sheen: 0.45, sheenColor: 0xffc8b8,
+    sss: [0.5, 0.16, 0.12], bump: 0, veins: 0, spots: 0, scales: 0, runes: [0, 0, 0], cracks: [0, 0, 0], nailCoat: 0.6,
   },
   goblin: {
-    skin: 0x86a04a, skin2: 0x56702e, nail: 0xc8b47a, roughness: 0.6, sheen: 0.3, sheenColor: 0xc8ff80,
-    sss: [0.25, 0.4, 0.05], bump: 1.4, veins: 0.4, spots: 0.55, scales: 0, runes: [0, 0, 0], cracks: [0, 0, 0], nailCoat: 0.5,
+    skin: 0x8cc152, skin2: 0x5c9634, nail: 0xf2e2b0, roughness: 0.6, sheen: 0.4, sheenColor: 0xd8ff90,
+    sss: [0.3, 0.5, 0.08], bump: 0, veins: 0, spots: 0.7, scales: 0, runes: [0, 0, 0], cracks: [0, 0, 0], nailCoat: 0.6,
   },
   wizard: {
-    skin: 0xe8c4ac, skin2: 0xb88468, nail: 0xe8d6c8, roughness: 0.58, sheen: 0.4, sheenColor: 0xffc0a0,
-    sss: [0.5, 0.14, 0.08], bump: 1.35, veins: 1, spots: 0.6, scales: 0, runes: [0.08, 0.42, 0.95], cracks: [0, 0, 0], nailCoat: 0.8,
+    skin: 0xffd6be, skin2: 0xf2ae92, nail: 0xffece4, roughness: 0.6, sheen: 0.45, sheenColor: 0xffd0c0,
+    sss: [0.55, 0.22, 0.14], bump: 0, veins: 0, spots: 0, scales: 0, runes: [0.12, 0.55, 1.2], cracks: [0, 0, 0], nailCoat: 0.6,
   },
   demon: {
-    skin: 0x5a1012, skin2: 0x140405, nail: 0x080506, roughness: 0.38, sheen: 0.25, sheenColor: 0xff5040,
-    sss: [0.5, 0.05, 0.02], bump: 1.6, veins: 0, spots: 0, scales: 1, runes: [0, 0, 0], cracks: [2.6, 0.62, 0.08], nailCoat: 1,
+    skin: 0xc42a2a, skin2: 0x6a0a12, nail: 0x1a1416, roughness: 0.5, sheen: 0.35, sheenColor: 0xff7060,
+    sss: [0.6, 0.1, 0.04], bump: 0, veins: 0, spots: 0, scales: 0, runes: [0, 0, 0], cracks: [2.4, 0.7, 0.1], nailCoat: 1,
   },
 };
 
@@ -188,11 +189,14 @@ function skinMaterial(tier: HandTier, skinned: boolean) {
         // Tone: mottling, warmer knuckles and fingertips, paler palm, darker creases
         float mott = hFbm(mm * 0.07);
         diffuseColor.rgb = mix(diffuseColor.rgb, uSkin2, smoothstep(0.35, 0.8, mott) * 0.35);
-        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.08, 0.86, 0.84), vMask.y * 0.5 + vMask.z * 0.25);
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.08, 0.86, 0.84), (vMask.y * 0.5 + vMask.z * 0.25) * min(uBump, 1.0));
         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.08, 1.04, 1.02), (1.0 - dorsalC) * 0.35);
-        diffuseColor.rgb *= 1.0 - lines * 0.28;
+        diffuseColor.rgb *= 1.0 - lines * 0.28 * min(uBump, 1.0);
+        // Cartoon warmth: rosier fingertips and knuckles, a lighter palm
+        float tipWarm = smoothstep(0.08, 0.16, vRest.y);
+        diffuseColor.rgb = mix(diffuseColor.rgb, uSkin2, tipWarm * 0.25);
         // Spots: goblin warts and blotches, a wizard's age spots
-        float sp = smoothstep(0.62, 0.72, hFbm(mm * 0.16 + 4.0)) * uSpots * dorsalC;
+        float sp = smoothstep(0.58, 0.64, hFbm(mm * 0.07 + 4.0)) * uSpots * dorsalC;
         diffuseColor.rgb = mix(diffuseColor.rgb, uSkin2 * 0.75, sp * 0.7);
         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.25, 1.2, 0.75), vMask.w * 0.6);
         // Scales: darker edges, lighter crowns
@@ -223,8 +227,10 @@ function skinMaterial(tier: HandTier, skinned: boolean) {
           material.clearcoat = vMask.x * uNailCoat;
         #endif`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        // Light glowing through thin flesh
-        totalEmissiveRadiance += uSSS * vMask.z * 0.09 * (1.0 - vMask.x);
+        // Light glowing through thin flesh, and a soft rim of light like a toy
+        totalEmissiveRadiance += uSSS * vMask.z * 0.12 * (1.0 - vMask.x);
+        float rimK = pow(1.0 - abs(dot(normalize(vViewPosition), normal)), 2.5);
+        totalEmissiveRadiance += diffuseColor.rgb * rimK * 0.18;
         // Wizard: glowing tattoos on the back of the hand and along the fingers
         if (uRunes.x + uRunes.y + uRunes.z > 0.0) {
           vec2 q = mm.xy - vec2(2.0, 48.0);
@@ -239,9 +245,9 @@ function skinMaterial(tier: HandTier, skinned: boolean) {
         }
         // Demon: magma glowing through cracks between the scales
         if (uCracks.x > 0.0) {
-          vec2 sc = cells(mm * 0.24);
-          float hot = smoothstep(0.6, 0.78, hFbm(mm * 0.06 + vec3(0.0, uTime * 0.12, 0.0)));
-          float crack = smoothstep(0.06, 0.0, sc.x) * hot * (1.0 - vMask.x) * (0.4 + vMask.y + (1.0 - smoothstep(-0.2, 0.3, vRestN.z)) * 0.0);
+          vec2 sc = cells(mm * 0.12);
+          float hot = smoothstep(0.5, 0.7, hFbm(mm * 0.04 + vec3(0.0, uTime * 0.12, 0.0)));
+          float crack = smoothstep(0.05, 0.0, sc.x) * hot * (1.0 - vMask.x) * dorsalC;
           totalEmissiveRadiance += uCracks * crack * (0.75 + 0.25 * sin(uTime * 3.0 + mm.x * 0.2));
         }
         // Element glow gathering at the casting fingertip, and in the palm while charging
@@ -294,35 +300,7 @@ function accessories(tier: HandTier, L: V3[]): { bone: number; obj: THREE.Object
   const out: { bone: number; obj: THREE.Object3D }[] = [];
   const at = (bone: number, obj: THREE.Object3D) => out.push({ bone, obj });
   if (tier === 'human') {
-    // Leather bracer laced up the side, over a rolled linen sleeve
-    const leather = canvasTex(512, 128, (g) => {
-      g.fillStyle = '#6a4228';
-      g.fillRect(0, 0, 512, 128);
-      grain(g, 512, 128, 5000, 0.25);
-      grain(g, 512, 128, 1500, 0.08, true);
-      g.strokeStyle = '#d8c08a';
-      g.setLineDash([6, 5]);
-      g.lineWidth = 2;
-      for (const y of [10, 118]) { g.beginPath(); g.moveTo(0, y); g.lineTo(512, y); g.stroke(); }
-    });
-    const bracer = new THREE.Mesh(sleeveGeo(0.031, 0.024, -0.082, -0.012, 0.18), new THREE.MeshStandardMaterial({ map: leather, roughness: 0.62, side: THREE.DoubleSide }));
-    at(0, bracer);
-    const brass = new THREE.MeshStandardMaterial({ color: 0xc89a4a, metalness: 1, roughness: 0.3 });
-    for (const y of [-0.068, -0.045, -0.024]) {
-      const stud = new THREE.Mesh(new THREE.SphereGeometry(0.0028, 10, 8), brass);
-      stud.position.set(0.026, y, 0.012);
-      at(0, stud);
-    }
-    const linen = canvasTex(256, 256, (g) => {
-      g.fillStyle = '#d8d0c0';
-      g.fillRect(0, 0, 256, 256);
-      for (let i = 0; i < 256; i += 3) {
-        g.fillStyle = `rgba(0,0,0,${0.05 + Math.random() * 0.05})`;
-        g.fillRect(i, 0, 1, 256);
-        g.fillRect(0, i, 256, 1);
-      }
-    }, 3);
-    at(0, new THREE.Mesh(sleeveGeo(0.04, 0.034, -0.3, -0.078, 0.12), new THREE.MeshStandardMaterial({ map: linen, roughness: 0.95, side: THREE.DoubleSide })));
+    // Bare cartoon arm, nothing else
   } else if (tier === 'goblin') {
     // Filthy burlap wrapped round and round
     const burlap = canvasTex(256, 256, (g) => {
@@ -339,15 +317,15 @@ function accessories(tier: HandTier, L: V3[]): { bone: number; obj: THREE.Object
       }
       grain(g, 256, 256, 3000, 0.25);
     }, 2);
-    at(0, new THREE.Mesh(sleeveGeo(0.028, 0.022, -0.3, -0.018, 0.25, 0.006), new THREE.MeshStandardMaterial({ map: burlap, roughness: 1, side: THREE.DoubleSide })));
-    const cord = new THREE.Mesh(new THREE.TorusGeometry(0.029, 0.0022, 8, 40), new THREE.MeshStandardMaterial({ color: 0x3a2a18, roughness: 0.9 }));
+    at(0, new THREE.Mesh(sleeveGeo(0.033, 0.025, -0.13, -0.035, 0.12, 0.006), new THREE.MeshStandardMaterial({ map: burlap, roughness: 1, side: THREE.DoubleSide })));
+    const cord = new THREE.Mesh(new THREE.TorusGeometry(0.034, 0.0026, 8, 40), new THREE.MeshStandardMaterial({ color: 0x3a2a18, roughness: 0.9 }));
     cord.rotation.x = Math.PI / 2;
     cord.scale.set(1, 0.8, 1);
-    cord.position.y = -0.03;
+    cord.position.y = -0.05;
     at(0, cord);
     // A bone bead on the cord
     const bead = new THREE.Mesh(new THREE.SphereGeometry(0.0045, 10, 8), new THREE.MeshStandardMaterial({ color: 0xe8dcc0, roughness: 0.5 }));
-    bead.position.set(0.0, -0.03, 0.024);
+    bead.position.set(0.0, -0.05, 0.028);
     bead.scale.set(1, 1.6, 1);
     at(0, bead);
   } else if (tier === 'wizard') {
@@ -378,21 +356,21 @@ function accessories(tier: HandTier, L: V3[]): { bone: number; obj: THREE.Object
         g.fill();
       }
     });
-    at(0, new THREE.Mesh(sleeveGeo(0.036, 0.03, -0.3, -0.006, 0.9), new THREE.MeshPhysicalMaterial({ map: velvet, roughness: 0.8, sheen: 1, sheenRoughness: 0.4, sheenColor: new THREE.Color(0x8a90ff), side: THREE.DoubleSide })));
+    at(0, new THREE.Mesh(sleeveGeo(0.04, 0.031, -0.42, -0.02, 0.9), new THREE.MeshPhysicalMaterial({ map: velvet, roughness: 0.8, sheen: 1, sheenRoughness: 0.4, sheenColor: new THREE.Color(0x8a90ff), side: THREE.DoubleSide })));
     const gold = new THREE.MeshStandardMaterial({ color: 0xffcf6a, metalness: 1, roughness: 0.18 });
     const silver = new THREE.MeshStandardMaterial({ color: 0xdfe6ee, metalness: 1, roughness: 0.15 });
     const gemA = new THREE.MeshPhysicalMaterial({ color: 0x3a8aff, emissive: 0x0a2a8a, emissiveIntensity: 1.5, roughness: 0.05, metalness: 0, clearcoat: 1 });
     const gemB = new THREE.MeshPhysicalMaterial({ color: 0xff3a6a, emissive: 0x8a0a2a, emissiveIntensity: 1.5, roughness: 0.05, clearcoat: 1 });
     for (const [bone, from, to, metal, gem] of [[5, 5, 6, gold, gemA], [11, 13, 14, silver, gemB]] as [number, number, number, THREE.Material, THREE.Material][]) {
       const ring = new THREE.Group();
-      const band = new THREE.Mesh(new THREE.TorusGeometry(0.0105, 0.0018, 10, 36), metal);
+      const band = new THREE.Mesh(new THREE.TorusGeometry(0.0123, 0.0024, 10, 36), metal);
       band.rotation.x = Math.PI / 2;
       ring.add(band);
       const setting = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.0048, 0.003, 12), metal);
       setting.rotation.x = Math.PI / 2;
-      setting.position.z = 0.0112;
+      setting.position.z = 0.0132;
       const stone = new THREE.Mesh(new THREE.OctahedronGeometry(0.0042, 1), gem);
-      stone.position.z = 0.0138;
+      stone.position.z = 0.0162;
       stone.scale.set(1, 1, 0.7);
       ring.add(setting, stone);
       // Halfway along the first finger bone
@@ -404,25 +382,25 @@ function accessories(tier: HandTier, L: V3[]): { bone: number; obj: THREE.Object
   } else {
     // Blackened iron gauntlet cuff with spikes and glowing slits
     const iron = new THREE.MeshStandardMaterial({ color: 0x3a3438, metalness: 0.95, roughness: 0.32, envMapIntensity: 1.6 });
-    at(0, new THREE.Mesh(sleeveGeo(0.033, 0.027, -0.09, -0.008, 0.12), iron));
+    at(0, new THREE.Mesh(sleeveGeo(0.036, 0.027, -0.11, -0.025, 0.12), iron));
     for (let i = 0; i < 5; i++) {
       const a = -0.6 + (i / 4) * 1.2;
       const spike = new THREE.Mesh(new THREE.ConeGeometry(0.0045, 0.022, 8), iron);
-      spike.position.set(Math.sin(a) * 0.03, -0.05, Math.cos(a) * 0.026);
-      spike.lookAt(spike.position.clone().multiplyScalar(3).setY(-0.05));
+      spike.position.set(Math.sin(a) * 0.034, -0.07, Math.cos(a) * 0.027);
+      spike.lookAt(spike.position.clone().multiplyScalar(3).setY(-0.07));
       spike.rotateX(Math.PI / 2);
       at(0, spike);
     }
     const slitMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.0, 0.45, 0.03), toneMapped: false });
     for (let i = 0; i < 3; i++) {
       const slit = new THREE.Mesh(new THREE.BoxGeometry(0.003, 0.02, 0.002), slitMat);
-      slit.position.set(-0.012 + i * 0.012, -0.03, 0.0272);
+      slit.position.set(-0.012 + i * 0.012, -0.05, 0.0272);
       at(0, slit);
     }
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.031, 0.003, 8, 40), new THREE.MeshStandardMaterial({ color: 0x8a6a3a, metalness: 1, roughness: 0.3 }));
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.035, 0.0035, 8, 40), new THREE.MeshStandardMaterial({ color: 0x8a6a3a, metalness: 1, roughness: 0.3 }));
     ring.rotation.x = Math.PI / 2;
-    ring.scale.set(1, 0.84, 1);
-    ring.position.y = -0.01;
+    ring.scale.set(1, 0.78, 1);
+    ring.position.y = -0.027;
     at(0, ring);
   }
   return out;
@@ -430,15 +408,14 @@ function accessories(tier: HandTier, L: V3[]): { bone: number; obj: THREE.Object
 
 /** The arm below the sleeve's top edge (hidden mostly; it's what you'd see if the sleeve rides up). */
 function forearmGeo() {
+  // Continues the sculpted forearm (which ends 15 cm below the wrist) down past the screen edge
   const pts: THREE.Vector2[] = [];
-  for (let i = 0; i <= 12; i++) {
-    const t = i / 12;
-    const y = -0.3 + t * 0.27;
-    const r = 0.024 + Math.sin((1 - t) * Math.PI * 0.85) * 0.009;
-    pts.push(new THREE.Vector2(r, y));
+  for (let i = 0; i <= 10; i++) {
+    const t = i / 10;
+    pts.push(new THREE.Vector2(0.0206 + (1 - t) * 0.004, -0.45 + t * 0.31));
   }
-  const g = new THREE.LatheGeometry(pts, 32);
-  g.scale(1.15, 1, 0.85);
+  const g = new THREE.LatheGeometry(pts, 40);
+  g.scale(1.68, 1, 1);
   return g;
 }
 
@@ -538,6 +515,55 @@ export class HandModel {
     }
   }
 
+  /** Tip of a finger chain (last bone), in the hand's own space. */
+  private chainTip(last: number, out: THREE.Vector3) {
+    const b = BONES[last], L = this.rest;
+    out.set(L[b.to][0] - L[b.from][0], L[b.to][1] - L[b.from][1], L[b.to][2] - L[b.from][2]);
+    return out.applyQuaternion(this.bones[last].quaternion).add(this.bones[last].position);
+  }
+
+  /** Bend a finger chain so its tip reaches `target` (a few rounds of cyclic coordinate descent). */
+  private reach(chain: number[], target: THREE.Vector3) {
+    const tip = new THREE.Vector3(), a = new THREE.Vector3(), b = new THREE.Vector3(), r = new THREE.Quaternion();
+    for (let it = 0; it < 4; it++) {
+      for (let j = chain.length - 1; j >= 0; j--) {
+        const pivot = this.bones[chain[j]].position;
+        this.chainTip(chain[chain.length - 1], tip);
+        a.copy(tip).sub(pivot);
+        b.copy(target).sub(pivot);
+        if (a.lengthSq() < 1e-10 || b.lengthSq() < 1e-10) continue;
+        r.setFromUnitVectors(a.normalize(), b.normalize());
+        for (let k = j; k < chain.length; k++) {
+          const bone = this.bones[chain[k]];
+          bone.quaternion.premultiply(r);
+          if (k > j) bone.position.sub(pivot).applyQuaternion(r).add(pivot);
+        }
+      }
+    }
+  }
+
+  /** Close the gap between thumb and index tips (k = 0 none … 1 touching), since your hand and the model differ in size. */
+  closePinch(k: number) {
+    if (k <= 0.01) return;
+    const t = this.chainTip(4, new THREE.Vector3()), i = this.chainTip(7, new THREE.Vector3());
+    const gap = t.distanceTo(i);
+    const touch = 0.019; // the two round fingertips just touching
+    if (gap <= touch) return;
+    const mid = t.clone().add(i).multiplyScalar(0.5);
+    const close = (from: THREE.Vector3) => from.clone().lerp(mid.clone().addScaledVector(from.clone().sub(mid).normalize(), touch / 2), k);
+    this.reach([2, 3, 4], close(t));
+    this.reach([5, 6, 7], close(i));
+  }
+
+  /** Point the forearm at an elbow somewhere below the screen (in the hand's own space), so the arm comes from your body. */
+  aimForearm(elbow: THREE.Vector3, amount = 1) {
+    const b = this.bones[0];
+    const cur = new THREE.Vector3(0, -1, 0).applyQuaternion(b.quaternion);
+    const want = elbow.clone().sub(b.position).normalize();
+    const r = new THREE.Quaternion().setFromUnitVectors(cur, want);
+    b.quaternion.premultiply(new THREE.Quaternion().slerp(r, amount));
+  }
+
   /** Where the index fingertip is, in world space (spells fly from here). */
   indexTip(out: THREE.Vector3) {
     const b = this.bones[7];
@@ -562,11 +588,48 @@ const lerp3 = (a: V3, b: V3, k: number) => {
   a[2] += (b[2] - a[2]) * k;
 };
 
+/**
+ * The tracker tends to report straight fingers as slightly bent at the tip. If a finger is nearly
+ * straight, make it fully straight (keeping each bone's length); clearly bent fingers are left alone.
+ */
+export const STRAIGHTEN = { from: 0.82, to: 0.97 };
+function straighten(J: V3[]) {
+  for (const base of [5, 9, 13, 17]) {
+    const ids = [base, base + 1, base + 2, base + 3];
+    const seg = (a: number, b: number) => [J[b][0] - J[a][0], J[b][1] - J[a][1], J[b][2] - J[a][2]];
+    const d0 = seg(ids[0], ids[1]);
+    const l0 = Math.hypot(d0[0], d0[1], d0[2]) || 1e-6;
+    const u0 = d0.map((v) => v / l0);
+    // How straight: the first bone against the line from the knuckle to the tip
+    const all = seg(ids[0], ids[3]);
+    const la = Math.hypot(all[0], all[1], all[2]) || 1e-6;
+    const cos = (u0[0] * all[0] + u0[1] * all[1] + u0[2] * all[2]) / la;
+    const k = Math.min(1, Math.max(0, (cos - STRAIGHTEN.from) / (STRAIGHTEN.to - STRAIGHTEN.from)));
+    if (k <= 0) continue;
+    let at = J[ids[1]];
+    for (let i = 1; i < 3; i++) {
+      const d = seg(ids[i], ids[i + 1]);
+      const l = Math.hypot(d[0], d[1], d[2]) || 1e-6;
+      const dir = d.map((v, c) => (v / l) * (1 - k) + u0[c] * k);
+      const dl = Math.hypot(dir[0], dir[1], dir[2]) || 1e-6;
+      const next: V3 = [at[0] + (dir[0] / dl) * l, at[1] + (dir[1] / dl) * l, at[2] + (dir[2] / dl) * l];
+      J[ids[i + 1]] = next;
+      at = next;
+    }
+  }
+}
+
 /** View-model placement: where the hand floats in front of the camera. */
 export const VIEW_HAND = {
   offset: new THREE.Vector3(0.15, -0.19, -0.36),
   follow: new THREE.Vector2(0.13, 0.09),
   scale: 1,
+  /** How far past your index fingertip (m) the aiming ring sits, along the finger (small = right at the tip). */
+  pointReach: 0.045,
+  /** Camera mode: how far in front of your eyes the hand floats (m). */
+  trackDepth: 0.42,
+  /** Camera mode: the palm sits this far (share of the screen) below the reticle. */
+  trackDrop: 0.17,
 };
 
 export class ViewHand {
@@ -587,13 +650,35 @@ export class ViewHand {
   private poseName = 'relaxed';
   private poseBlend: PoseAngles = POSES.relaxed.map((r) => [...r]);
   private recoil = 0;
+  /** The camera's view matrix when the hand was last placed (the hand is glued to that view). */
+  private readonly viewOf = new THREE.Matrix4();
   private lean = 0;
+  private readonly anchor = new THREE.Vector3();
+  private anchored = false;
+  private pinchK = 0;
+  private depth = 1;
+  /** The booger, stuck to your fingertip. */
+  private readonly booger = new THREE.Mesh(
+    (() => {
+      const g = new THREE.SphereGeometry(0.0085, 20, 14);
+      const p = g.getAttribute('position') as THREE.BufferAttribute;
+      for (let i = 0; i < p.count; i++) {
+        const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+        const k = 1 + Math.sin(x * 900) * 0.12 + Math.cos(y * 700 + z * 500) * 0.12;
+        p.setXYZ(i, x * k * 1.2, y * k * 0.8, z * k);
+      }
+      g.computeVertexNormals();
+      return g;
+    })(),
+    new THREE.MeshPhysicalMaterial({ color: 0x9cc23a, emissive: 0x1a2a04, roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.05, sheen: 0.5, sheenColor: new THREE.Color(0xd8ff80) }),
+  );
   private t = 0;
   visible = true;
   ready = false;
 
   constructor() {
-    this.scene.add(this.holder, this.key, this.key.target, this.fillLight, this.glowLight, this.orb, this.core);
+    this.scene.add(this.holder, this.key, this.key.target, this.fillLight, this.glowLight, this.orb, this.core, this.booger);
+    this.booger.visible = false;
     this.orb.renderOrder = this.core.renderOrder = 10;
     this.holder.add(this.mirror);
     this.cur = restLandmarks('human').map((p) => [...p] as V3);
@@ -620,14 +705,15 @@ export class ViewHand {
 
   /** Match the world's lighting. */
   setLighting(sunDir: THREE.Vector3, sunColor: THREE.Color, sunIntensity: number, sky: THREE.Color, ground: THREE.Color, hemi: number, env: THREE.Texture | null, envIntensity: number) {
+    // Mostly neutral light, only a hint of the world's colour, so the skin keeps its own tone
     this.key.position.copy(sunDir).multiplyScalar(10);
-    this.key.color.copy(sunColor);
-    this.key.intensity = sunIntensity * 0.9;
-    this.fillLight.color.copy(sky);
-    this.fillLight.groundColor.copy(ground);
-    this.fillLight.intensity = hemi * 0.9;
+    this.key.color.set(0xffffff).lerp(sunColor, 0.25);
+    this.key.intensity = THREE.MathUtils.clamp(sunIntensity, 1.4, 2.2) * 0.85;
+    this.fillLight.color.set(0xffffff).lerp(sky, 0.2);
+    this.fillLight.groundColor.set(0x9a9090).lerp(ground, 0.15);
+    this.fillLight.intensity = THREE.MathUtils.clamp(hemi, 0.8, 1.2) * 1.0;
     this.scene.environment = env;
-    this.scene.environmentIntensity = envIntensity;
+    this.scene.environmentIntensity = Math.min(envIntensity, 0.7);
   }
 
   /** Recoil when a spell leaves the hand. */
@@ -639,17 +725,24 @@ export class ViewHand {
    * Each frame. `joints` = tracked joints (null when playing with the mouse); `aim` = where on
    * screen you're aiming (0..1); `glow` = element colour; `tipGlow` 0..1; `charge` 0..1.
    */
-  update(dt: number, camera: THREE.Camera, gesture: Gesture, joints: V3[] | null, isLeft: boolean, aim: THREE.Vector2, glow: THREE.Color, tipGlow: number, charge: number, bob: number) {
+  /**
+   * `depth` = how far your hand is from you compared with your calibrated spot (1 = same,
+   * >1 = pushed toward the camera, so the hand on screen moves away). `booger` = something is on
+   * your fingertip.
+   */
+  update(dt: number, camera: THREE.PerspectiveCamera, gesture: Gesture, joints: V3[] | null, isLeft: boolean, aim: THREE.Vector2, glow: THREE.Color, tipGlow: number, charge: number, bob: number, depth = 1, booger = false) {
     this.t += dt;
     const model = this.model;
     this.holder.visible = this.visible && !!model;
     if (!model) return;
     model.setTime(this.t);
-    const k = 1 - Math.exp(-dt * 20);
+    // Tracked joints are already filtered (see hands.ts), so follow them closely
+    const k = 1 - Math.exp(-dt * (joints ? 35 : 20));
     let target: V3[];
     if (joints) {
       // Your real hand: mirror a left hand onto the right-hand model (and flip the model back)
       target = joints.map((j) => [isLeft ? -j[0] : j[0], j[1], j[2]] as V3);
+      straighten(target);
       this.mirror.scale.x = isLeft ? -1 : 1;
     } else {
       // Mouse: act out the gesture
@@ -672,19 +765,66 @@ export class ViewHand {
     }
     for (let i = 0; i < 21; i++) lerp3(this.cur[i], target[i], k);
     model.applyLandmarks(this.cur);
+    // Pinch: if your thumb and index are (nearly) touching, make the model's touch too
+    const c = this.cur;
+    const span = Math.hypot(c[9][0] - c[0][0], c[9][1] - c[0][1], c[9][2] - c[0][2]) || 1;
+    const pinchGap = Math.hypot(c[4][0] - c[8][0], c[4][1] - c[8][1], c[4][2] - c[8][2]) / span;
+    // Only when you're really pinching (fingertips nearly touching): otherwise a straight finger would get bent
+    const wantPinch = gesture === 'pinch' ? 1 : gesture === 'fist' || gesture === 'point' ? 0 : THREE.MathUtils.smoothstep(0.3, 0.18, pinchGap);
+    this.pinchK += (wantPinch - this.pinchK) * (1 - Math.exp(-dt * 18));
+    model.closePinch(this.pinchK);
 
-    // Float in front of the camera, following where you aim, bobbing as you walk
     this.recoil = Math.max(0, this.recoil - dt * 6);
-    const off = VIEW_HAND.offset.clone();
-    off.x += (aim.x - 0.5) * VIEW_HAND.follow.x * (isLeft && joints ? -1 : 1) + (joints && isLeft ? -2 * VIEW_HAND.offset.x : 0);
-    off.y += -(aim.y - 0.5) * VIEW_HAND.follow.y + Math.sin(bob * 2) * 0.006 + Math.sin(this.t * 1.6) * 0.002;
-    off.z += this.recoil * 0.045;
-    // Tracked hands are centred on the wrist; put the middle of the hand at the anchor point
-    if (joints) off.y -= 0.03;
-    this.holder.position.copy(off).applyMatrix4(camera.matrixWorld);
     this.holder.quaternion.setFromRotationMatrix(camera.matrixWorld);
+    this.viewOf.copy(camera.matrixWorldInverse);
     this.holder.scale.setScalar(VIEW_HAND.scale);
+    if (joints) {
+      // Your real hand: put the on-screen palm where your palm is, a little below the aiming
+      // reticle so the fingers reach up to it. Move your hand and the hand on screen moves with it.
+      const sx = THREE.MathUtils.clamp(aim.x, 0.06, 0.94);
+      const sy = THREE.MathUtils.clamp(aim.y + VIEW_HAND.trackDrop, 0.12, 0.98);
+      this.depth += (THREE.MathUtils.clamp(depth, 0.55, 1.9) - this.depth) * (1 - Math.exp(-dt * 10));
+      const D = VIEW_HAND.trackDepth * this.depth;
+      const ty = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+      const want = new THREE.Vector3((sx * 2 - 1) * ty * camera.aspect * D, -(sy * 2 - 1) * ty * D, -D + this.recoil * 0.04);
+      if (!this.anchored) this.anchor.copy(want);
+      this.anchor.lerp(want, 1 - Math.exp(-dt * 22));
+      this.anchored = true;
+      // Find where the palm sits relative to the hand's origin, then shift so the palm lands on the anchor
+      this.holder.position.set(0, 0, 0);
+      this.holder.updateMatrixWorld(true);
+      const palm = model.palmCenter(new THREE.Vector3()).applyMatrix4(new THREE.Matrix4().copy(this.holder.matrixWorld).invert());
+      this.holder.position.copy(this.anchor).sub(palm).applyMatrix4(camera.matrixWorld);
+    } else {
+      // Mouse: the hand rests at the lower right, swaying a little as you aim and walk
+      this.anchored = false;
+      const off = VIEW_HAND.offset.clone();
+      off.x += (aim.x - 0.5) * VIEW_HAND.follow.x;
+      off.y += -(aim.y - 0.5) * VIEW_HAND.follow.y + Math.sin(bob * 2) * 0.006 + Math.sin(this.t * 1.6) * 0.002;
+      off.z += this.recoil * 0.045;
+      this.holder.position.copy(off).applyMatrix4(camera.matrixWorld);
+    }
     this.holder.updateMatrixWorld(true);
+    // The forearm runs from the wrist down and back toward you (toward your elbow), so it comes in
+    // from the bottom of the screen and looks as thick as a real arm
+    const side = joints && isLeft ? -1 : 1;
+    const wristView = model.bones[0].getWorldPosition(new THREE.Vector3()).applyMatrix4(camera.matrixWorldInverse);
+    const elbowView = wristView.clone().add(new THREE.Vector3(0.22 * side, -0.62, 0.75).normalize().multiplyScalar(0.27));
+    const elbow = model.root.worldToLocal(elbowView.applyMatrix4(camera.matrixWorld));
+    model.aimForearm(elbow, joints ? 0.9 : 0.5);
+    model.root.updateMatrixWorld(true);
+
+    // Something green on your fingertip
+    this.booger.visible = booger && this.holder.visible;
+    if (this.booger.visible) {
+      // Sitting on the pad of the fingertip, a touch past the end
+      model.indexTip(this.booger.position);
+      const b7 = model.bones[7].getWorldPosition(new THREE.Vector3());
+      this.booger.position.addScaledVector(this.booger.position.clone().sub(b7).normalize(), 0.006);
+      const wob = 1 + Math.sin(this.t * 9) * 0.08;
+      this.booger.scale.set(wob, 1 / wob, wob);
+      this.booger.rotation.y = this.t * 0.7;
+    }
 
     // Glow at the fingertip and in the palm
     const u = model.material.userData.uniforms;
@@ -711,11 +851,30 @@ export class ViewHand {
     this.core.position.copy(this.orb.position);
     this.core.scale.copy(this.orb.scale).multiplyScalar(0.35);
     this.coreMat.color.setRGB(1.6, 1.6, 1.6).lerp(glow, 0.3);
-    this.orb.visible = this.core.visible = this.holder.visible;
+    // The fingertip glow would hide a booger
+    this.orb.visible = this.core.visible = this.holder.visible && (!this.booger.visible || charge > 0.01);
   }
 
   indexTip(out: THREE.Vector3) {
     return this.model ? this.model.indexTip(out) : null;
+  }
+
+  /**
+   * Where your index finger points, as a screen position (0..1): a spot a little way out along the
+   * finger's last bone. Returns false if there's no hand.
+   */
+  pointingAt(camera: THREE.Camera, out: THREE.Vector2, reach = VIEW_HAND.pointReach) {
+    if (!this.model || !this.holder.visible) return false;
+    // Measured in view space with the view the hand was placed in: the hand is placed once per
+    // frame, after aiming, so using this frame's camera would put the point a frame behind the
+    // hand (well off to the side while you turn)
+    const tip = this.model.indexTip(new THREE.Vector3()).applyMatrix4(this.viewOf);
+    const knuckle = this.model.bones[6].getWorldPosition(new THREE.Vector3()).applyMatrix4(this.viewOf);
+    const dir = tip.clone().sub(knuckle).normalize();
+    const p = tip.addScaledVector(dir, reach).applyMatrix4(camera.projectionMatrix);
+    if (p.z > 1) return false;
+    out.set(p.x * 0.5 + 0.5, -p.y * 0.5 + 0.5);
+    return true;
   }
   palmCenter(out: THREE.Vector3) {
     return this.model ? this.model.palmCenter(out) : null;

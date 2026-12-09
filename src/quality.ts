@@ -41,14 +41,14 @@ export const QUALITY: Record<QualityLevel, QualitySettings> = {
     ],
   },
   medium: {
-    label: 'Medium', pixelRatio: 1.25, shadowMap: 2048, bloom: true, decor: 0.75, ambientFx: true,
+    label: 'Medium', pixelRatio: 1.5, shadowMap: 2048, bloom: true, decor: 0.75, ambientFx: true,
     grass: [
       { size: 46, spacing: 0.15, inner: 0, scale: 1 },
       { size: 130, spacing: 0.5, inner: 19, scale: 1.35 },
     ],
   },
   high: {
-    label: 'High', pixelRatio: 1.75, shadowMap: 2048, bloom: true, decor: 1, ambientFx: true,
+    label: 'High', pixelRatio: 2, shadowMap: 2048, bloom: true, decor: 1, ambientFx: true,
     grass: [
       { size: 52, spacing: 0.115, inner: 0, scale: 1 },
       { size: 160, spacing: 0.4, inner: 21.5, scale: 1.3 },

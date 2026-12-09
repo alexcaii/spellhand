@@ -77,10 +77,12 @@ export interface TerrainSpec {
   glowColor?: THREE.ColorRepresentation;
   /** Glints on snow (0 = none). */
   sparkle?: number;
+  /** Cliffs show layered bands of rock (sandstone strata) instead of plain stone. */
+  strata?: boolean;
   /** Colour of the ground around a crater. */
   scorch?: number;
   /** Where grass grows (0..1) and how tall (×1 = normal). */
-  grass?(x: number, z: number, y: number, n: Noises): { density: number; height: number };
+  grass?(x: number, z: number, y: number, n: Noises): { density: number; height: number; bareSlope?: number };
 }
 
 let current: Terrain | null = null;
@@ -180,6 +182,7 @@ export class Terrain {
       shader.uniforms.uRockTint = { value: rockTint };
       shader.uniforms.uGlowColor = { value: glowColor };
       shader.uniforms.uSparkle = { value: spec.sparkle ?? 0 };
+      shader.uniforms.uStrata = { value: spec.strata ? 1 : 0 };
       shader.uniforms.uTime = terrainUniforms.uTime;
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', '#include <common>\nattribute float aGlow;\nvarying float vGlow;\nvarying vec3 vGPos;\nvarying vec3 vGNrm;')
@@ -187,7 +190,7 @@ export class Terrain {
       shader.fragmentShader = shader.fragmentShader
         .replace(
           '#include <common>',
-          '#include <common>\nuniform sampler2D tGround;\nuniform sampler2D tRock;\nuniform vec3 uRockTint;\nuniform vec3 uGlowColor;\nuniform float uSparkle;\nuniform float uTime;\nvarying vec3 vGPos;\nvarying vec3 vGNrm;\nvarying float vGlow;\nfloat tHash(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }',
+          '#include <common>\nuniform sampler2D tGround;\nuniform sampler2D tRock;\nuniform vec3 uRockTint;\nuniform vec3 uGlowColor;\nuniform float uSparkle;\nuniform float uStrata;\nuniform float uTime;\nvarying vec3 vGPos;\nvarying vec3 vGNrm;\nvarying float vGlow;\nfloat tHash(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }',
         )
         .replace(
           '#include <map_fragment>',
@@ -199,8 +202,21 @@ export class Terrain {
   bw /= (bw.x + bw.y + bw.z);
   vec3 rp = vGPos * 0.22;
   float rk = texture2D(tRock, rp.zy).r * bw.x + texture2D(tRock, rp.xz).r * bw.y + texture2D(tRock, rp.xy).r * bw.z;
-  float steep = smoothstep(0.28, 0.55, 1.0 - gn.y);
-  diffuseColor.rgb = mix(diffuseColor.rgb * (g1 * 0.55 + g2 * 0.65) * 1.1, uRockTint * rk * 1.9, steep);
+  float steep = smoothstep(uStrata > 0.5 ? 0.2 : 0.28, uStrata > 0.5 ? 0.42 : 0.55, 1.0 - gn.y);
+  vec3 rockCol = uRockTint * rk * 1.9;
+  if (uStrata > 0.5) {
+    // Layered cliffs: warm bands of rock stacked like a cake, with darker seams, wobbling a little
+    float wob = texture2D(tRock, vGPos.xz * 0.02).r * 2.2;
+    float layer = vGPos.y * 0.55 + wob;
+    float band = fract(layer);
+    float which = fract(sin(floor(layer) * 12.9898) * 43758.5);
+    vec3 c1 = vec3(0.66, 0.5, 0.36), c2 = vec3(0.52, 0.46, 0.42), c3 = vec3(0.76, 0.62, 0.44);
+    vec3 strat = which < 0.33 ? c1 : which < 0.66 ? c2 : c3;
+    strat *= 0.8 + rk * 0.35;
+    strat *= 1.0 - smoothstep(0.08, 0.0, band) * 0.35 - smoothstep(0.92, 1.0, band) * 0.2;
+    rockCol = strat;
+  }
+  diffuseColor.rgb = mix(diffuseColor.rgb * (g1 * 0.55 + g2 * 0.65) * 1.1, rockCol, steep);
   // Cracks glow brightest in their thin centre lines
   float crack = vGlow * smoothstep(0.35, 0.75, texture2D(tRock, vGPos.xz * 0.11).r + vGlow * 0.4);`,
         )
@@ -220,7 +236,7 @@ export class Terrain {
   }`,
         );
     };
-    mat.customProgramCacheKey = () => `terrain-${spec.glow ? 1 : 0}-${spec.sparkle ? 1 : 0}`;
+    mat.customProgramCacheKey = () => `terrain-${spec.glow ? 1 : 0}-${spec.sparkle ? 1 : 0}-${spec.strata ? 1 : 0}`;
     this.mesh = new THREE.Mesh(geo, mat);
     this.mesh.receiveShadow = true;
   }

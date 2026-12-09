@@ -181,4 +181,19 @@ export const sfx = {
     tone('sine', 270, 1350, 1.2, 0.08);
     hiss(1.3, 0.3, 300, 6000, 'bandpass');
   },
+  /** Got one. */
+  squelch() {
+    hiss(0.25, 0.25, 900, 300, 'lowpass');
+    tone('sine', 220, 520, 0.18, 0.12);
+  },
+  /** Flicked off a fingertip. */
+  flick() {
+    tone('triangle', 900, 300, 0.09, 0.12);
+    hiss(0.12, 0.15, 3000, 800);
+  },
+  /** Wet impact. */
+  splat() {
+    hiss(0.35, 0.4, 1200, 150, 'lowpass');
+    tone('sine', 160, 60, 0.25, 0.2);
+  },
 };

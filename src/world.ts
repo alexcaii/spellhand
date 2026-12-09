@@ -9,7 +9,7 @@ import { Decor } from './decor';
 import { getTextures, waterNormals } from './textures';
 import { createPond, createIceSheet, createLavaSea, createVoidSea } from './water';
 import type { QualitySettings } from './quality';
-import { WILD_DEFS, WILDS, WILD_START, WILD_PORTAL, lakeDist, lavaRiverDistance, type Look, type WildDef, type WildId, type WorldId } from './biomes';
+import { WILD_DEFS, WILDS, WILD_START, WILD_PORTAL, lakeDist, lavaRiverDistance, plateauK, type Look, type WildDef, type WildId, type WorldId } from './biomes';
 import { buildGate, buildShop, type Gate, type ShopPavilion } from './landmarks';
 
 export interface World {
@@ -201,6 +201,57 @@ function makeClouds(look: Look, rng: () => number) {
   return { cloudSea, skyClouds };
 }
 
+/** A curtain of falling water down a cliff (faces +z), from y0 down to y1, `w` wide. */
+function makeWaterfall(x: number, z: number, y0: number, y1: number, w: number) {
+  const h = Math.max(2, y0 - y1);
+  const uniforms = THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uTime: { value: 0 } }]);
+  const mat = new THREE.ShaderMaterial({
+    uniforms,
+    fog: true,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    vertexShader: /* glsl */ `
+      #include <fog_pars_vertex>
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        vec3 p = position;
+        // Bulge out at the top, as water spills over the lip
+        p.z += sin(uv.y * 3.14159) * 0.6 + (1.0 - uv.y) * 0.0;
+        vec4 mvPosition = modelViewMatrix * vec4(p, 1.0);
+        gl_Position = projectionMatrix * mvPosition;
+        #include <fog_vertex>
+      }`,
+    fragmentShader: /* glsl */ `
+      #include <fog_pars_fragment>
+      uniform float uTime;
+      varying vec2 vUv;
+      float wHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float wNoise(vec2 p) {
+        vec2 i = floor(p), f = fract(p);
+        vec2 u = f * f * (3.0 - 2.0 * f);
+        return mix(mix(wHash(i), wHash(i + vec2(1.0, 0.0)), u.x), mix(wHash(i + vec2(0.0, 1.0)), wHash(i + vec2(1.0, 1.0)), u.x), u.y);
+      }
+      void main() {
+        float flow = vUv.y * 2.5 + uTime * 1.6;
+        float n = wNoise(vec2(vUv.x * 22.0, flow)) * 0.6 + wNoise(vec2(vUv.x * 55.0, flow * 2.1)) * 0.4;
+        float streak = smoothstep(0.35, 0.85, n);
+        vec3 col = mix(vec3(0.45, 0.68, 0.85), vec3(1.0), streak * 0.85 + 0.1);
+        // Foam where it lands
+        col = mix(col, vec3(1.0), smoothstep(0.12, 0.0, vUv.y));
+        float edge = smoothstep(0.0, 0.14, vUv.x) * smoothstep(1.0, 0.86, vUv.x);
+        float a = (0.62 + 0.35 * streak) * edge;
+        gl_FragColor = vec4(col, a);
+        #include <fog_fragment>
+      }`,
+  });
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h, 8, 16), mat);
+  mesh.position.set(x, y1 + h / 2, z);
+  mesh.renderOrder = 3;
+  return { mesh, base: new THREE.Vector3(x, y1 + 0.3, z + 1.2), update(t: number) { uniforms.uTime.value = t; } };
+}
+
 /** Free every geometry, material and texture under a root. */
 function disposeTree(root: THREE.Object3D, shared: Set<unknown>) {
   const mats = new Set<THREE.Material>(), geos = new Set<THREE.BufferGeometry>(), texs = new Set<THREE.Texture>();
@@ -316,17 +367,18 @@ export function createHub(particles: ParticleSystem, smoke: ParticleSystem, qual
   reserve(Po.x, Po.y, 17);
   const gates: Gate[] = WILDS.map((id, i) => {
     const def = WILD_DEFS[id];
-    const t = (i - 1.5) / 1.5;
-    const x = Po.x + t * 12.5, z = Po.y - 3 + Math.abs(t) * 2.4;
-    return buildGate(ctx, root, x, z, -t * 0.22, id, def.portal[0], def.portal[1]);
+    const half = (WILDS.length - 1) / 2;
+    const t = (i - half) / half;
+    const x = Po.x + t * 17, z = Po.y - 3 + Math.abs(t) * 3.5;
+    return buildGate(ctx, root, x, z, -t * 0.3, id, def.portal[0], def.portal[1]);
   });
   // Lamp posts and benches of stone around the plaza
   for (const sx of [-1, 1]) {
     S.lampPost(ctx, Po.x + sx * 5, Po.y + 9);
-    S.lampPost(ctx, Po.x + sx * 17, Po.y + 3);
+    S.lampPost(ctx, Po.x + sx * 21.5, Po.y + 4);
   }
-  S.crystals(ctx, Po.x - 18, Po.y - 6, 1.2);
-  S.crystals(ctx, Po.x + 18, Po.y - 6, 1.2);
+  S.crystals(ctx, Po.x - 22, Po.y - 3, 1.2);
+  S.crystals(ctx, Po.x + 22, Po.y - 3, 1.2);
 
   // Forest
   const treeSpots: { x: number; z: number }[] = [];
@@ -492,7 +544,7 @@ export function createWilds(id: WildId, particles: ParticleSystem, smoke: Partic
 
   // Lakes / rivers of the world's liquid
   const liquids: { mesh: THREE.Object3D; update(t: number): void }[] = [];
-  if (def.liquid === 'water') for (const [x, z, r] of def.lakes) liquids.push(createPond(waterNormals(), x, z, r + 0.5));
+  if (def.liquid === 'water') for (const [x, z, r] of def.lakes) liquids.push(createPond(waterNormals(), x, z, r + 0.5, def.waterColors));
   if (def.liquid === 'ice') for (const [x, z, r] of def.lakes) liquids.push(createIceSheet(x, z, r, getTextures().rock));
   if (def.liquid === 'lava') liquids.push(createLavaSea(R - 2));
   if (def.liquid === 'void') liquids.push(createVoidSea(R - 2));
@@ -503,8 +555,11 @@ export function createWilds(id: WildId, particles: ParticleSystem, smoke: Partic
   const reserved: { x: number; z: number; r: number }[] = [];
   const wet = (x: number, z: number, pad: number) =>
     lakeDist(def.lakes, x, z) < pad || (def.liquid === 'lava' && lavaRiverDistance(x, z) < 4.5 + pad) || heightAt(x, z) < WATER_LEVEL + 0.3;
+  /** How steep the ground is here (rise over run). Nothing grows on cliffs. */
+  const slopeAt = (x: number, z: number) => Math.hypot(heightAt(x + 1, z) - heightAt(x - 1, z), heightAt(x, z + 1) - heightAt(x, z - 1)) / 2;
   const free = (x: number, z: number, r: number) =>
     Math.hypot(x, z) < R - 5 - r &&
+    slopeAt(x, z) < 0.9 &&
     !wet(x, z, r + 1) &&
     Math.hypot(x - WILD_START.x, z - (WILD_START.y + WILD_PORTAL.y) / 2) > 10 + r &&
     reserved.every((o) => Math.hypot(x - o.x, z - o.z) > o.r + r);
@@ -532,8 +587,48 @@ export function createWilds(id: WildId, particles: ParticleSystem, smoke: Partic
   reserve(WILD_PORTAL.x, WILD_PORTAL.y, 6);
 
   let treeSpots: { x: number; z: number }[] = [];
+  let waterfall: ReturnType<typeof makeWaterfall> | null = null;
   const grove = (x: number, z: number) => 0.5 + 0.5 * Math.sin(x * 0.07 + 1.3) * Math.cos(z * 0.06 - 0.4) + 0.25 * Math.sin(x * 0.17 + z * 0.13);
-  if (id === 'woods') {
+  if (id === 'highlands') {
+    // The waterfall: find where the plateau's cliff drops toward the lake, straight north of it
+    const [lx, lz] = def.lakes[0];
+    let bestZ = lz - 14, bestDrop = 0;
+    for (let z = lz - 6; z > lz - 34; z -= 0.5) {
+      const drop = heightAt(lx, z - 1.5) - heightAt(lx, z + 1.5);
+      if (drop > bestDrop) { bestDrop = drop; bestZ = z; }
+    }
+    const topY = heightAt(lx, bestZ - 3);
+    waterfall = makeWaterfall(lx, bestZ + 0.8, topY + 0.2, WATER_LEVEL, 10);
+    root.add(waterfall.mesh);
+    reserve(lx, bestZ, 6);
+    // Ruins crowning the highest hills (outside the plateau), a watchtower on the plateau's edge
+    const hills: { x: number; z: number; h: number }[] = [];
+    for (let i = 0; i < 900; i++) {
+      const p = randomSpot();
+      if (plateauK(p.x, p.z, terrain.noises.n3) > 0.2 || Math.hypot(p.x, p.z) > R - 12) continue;
+      hills.push({ x: p.x, z: p.z, h: p.y });
+    }
+    hills.sort((a, b) => b.h - a.h);
+    let placed = 0;
+    for (const hl of hills) {
+      if (placed >= 3) break;
+      if (!free(hl.x, hl.z, 8)) continue;
+      if (placed === 0) S.standingStones(ctx, hl.x, hl.z, 6, 0xb0a48c);
+      else if (placed === 1) S.ruins(ctx, hl.x, hl.z, rand(0, 3));
+      else S.brokenWall(ctx, hl.x, hl.z, rand(0, 3), 12, 0xb0a48c, 6);
+      reserve(hl.x, hl.z, 9);
+      placed++;
+    }
+    reserve(-26, -40, S.tower(ctx, -26, -40, 0.9));
+    // Trees in clumps with open meadows between; pines up on the plateau
+    treeSpots = scatter(170, 1.4, (x, z) => {
+      const up = plateauK(x, z, terrain.noises.n3) > 0.6, roll = rng();
+      S.tree(ctx, x, z, rand(1.0, 1.7), up && roll < 0.7 ? 'pine' : roll < 0.2 ? 'birch' : 'oak');
+    }, (x, z) => rng() < Math.pow(Math.max(0, grove(x, z) - 0.35), 1.5) * 1.6, 40);
+    scatter(120, 0.8, (x, z) => S.bush(ctx, x, z, rand(0.7, 1.3)));
+    scatter(60, 1.4, (x, z) => S.rock(ctx, x, z, rand(0.8, 3)));
+    scatter(16, 1.8, (x, z) => S.fallenLog(ctx, x, z, rand(0, 3.14), rand(0.8, 1.3)));
+  } else if (id === 'woods') {
     // Ancient stones on a rise, a ruined tower, mossy ruins and a deep forest
     S.standingStones(ctx, -20, -10, 7, 0x8a8a7a);
     reserve(-20, -10, 9);
@@ -588,7 +683,7 @@ export function createWilds(id: WildId, particles: ParticleSystem, smoke: Partic
   D.finalize();
 
   // Tint rocks to match the world
-  const ROCK_TINT: Record<WildId, number> = { woods: 0x7f9a6a, frost: 0xb8c8de, ember: 0x3a3236, void: 0x3a3048 };
+  const ROCK_TINT: Record<WildId, number> = { highlands: 0xb8a890, woods: 0x7f9a6a, frost: 0xb8c8de, ember: 0x3a3236, void: 0x3a3048 };
   for (const p of D.pieces) {
     if (p.kind.name === 'rock') {
       p.color.set(ROCK_TINT[id]).multiplyScalar(0.85 + Math.random() * 0.3);
@@ -630,7 +725,23 @@ export function createWilds(id: WildId, particles: ParticleSystem, smoke: Partic
       const p = randomSpot();
       return open(p.x, p.z) ? { x: p.x, z: p.z } : null;
     };
-    if (id === 'woods') {
+    if (id === 'highlands') {
+      decor.scatter('flower', 4200, anywhere, rng);
+      decor.scatter('tuft', 2600, anywhere, rng);
+      decor.scatter('clover', 1400, anywhere, rng);
+      decor.scatter('fern', 900, near(1.2, 4), rng);
+      decor.scatter('mushroom', 300, near(0.7, 3), rng);
+      decor.scatter('pebble', 600, anywhere, rng);
+      const [lx, lz, lr] = def.lakes[0];
+      decor.scatter('reed', 300, () => {
+        const a = rand(0, Math.PI * 2), r = rand(lr - 3, lr + 0.5);
+        return { x: lx + Math.cos(a) * r, z: lz + Math.sin(a) * r };
+      }, rng);
+      decor.scatter('lily', 30, () => {
+        const a = rand(0, Math.PI * 2), r = rand(2, lr - 4);
+        return { x: lx + Math.cos(a) * r, z: lz + Math.sin(a) * r };
+      }, rng);
+    } else if (id === 'woods') {
       decor.scatter('tuft', 2400, () => (rng() < 0.5 ? near(1.2, 3.5)() : anywhere()), rng);
       decor.scatter('fern', 2600, near(1.2, 5), rng);
       decor.scatter('leaves', 1400, near(1.2, 5), rng);
@@ -692,6 +803,12 @@ export function createWilds(id: WildId, particles: ParticleSystem, smoke: Partic
       skyClouds.rotation.y = t * 0.002;
       for (const l of liquids) l.update(t);
       home.update(t);
+      if (waterfall) {
+        waterfall.update(t);
+        // Spray and mist where it hits the lake
+        if (Math.random() < 0.7) smoke.emit(waterfall.base, { count: 1, color: 0xffffff, color2: 0xcfe6f5, alpha: 0.5, speed: 2.2, dir: new THREE.Vector3(0, 1, 0.6), spread: 0.8, life: 1.6, size: 1.2, grow: 1.6, gravity: -0.3, posJitter: 2.5 });
+        if (Math.random() < 0.5) smoke.emit(waterfall.base, { count: 2, color: 0xffffff, alpha: 0.8, speed: 3.5, dir: new THREE.Vector3(0, 1, 0.3), spread: 0.6, life: 0.7, size: 0.12, gravity: 8, posJitter: 2.5, grow: 0 });
+      }
       for (const f of floaters) {
         f.m.position.y = f.y + Math.sin(t * 0.3 + f.ph) * 1.5;
         f.m.rotation.y += 0.0008;

@@ -1,6 +1,6 @@
 /**
- * Builds the first-person hand meshes: a smooth sculpted surface (signed distance field →
- * surface nets) with real knuckles, finger pads, palm mounds and nails or claws, skinned to a
+ * Builds the first-person hand meshes: a smooth, chunky cartoon hand (signed distance field →
+ * surface nets) with a big thumb, round fingertips and, for some hands, nails or claws, skinned to a
  * 17-bone skeleton that follows the 21 MediaPipe hand landmarks.
  *
  * No three.js in here: it runs in a Web Worker (handworker.ts) so the game never stutters
@@ -25,12 +25,15 @@ const smoothstep = (a: number, b: number, x: number) => {
   return t * t * (3 - 2 * t);
 };
 
-/** Proportions per hand. */
-export const HAND_SHAPE: Record<HandTier, { finger: number; width: number; palm: number; claw: number; knuckle: number; warts: number; spikes: boolean }> = {
-  human: { finger: 1, width: 1, palm: 1, claw: 0, knuckle: 1, warts: 0, spikes: false },
-  goblin: { finger: 1.16, width: 0.84, palm: 0.95, claw: 0.019, knuckle: 1.35, warts: 34, spikes: false },
-  wizard: { finger: 1.09, width: 0.9, palm: 0.97, claw: 0, knuckle: 1.15, warts: 0, spikes: false },
-  demon: { finger: 1.12, width: 1.04, palm: 1.04, claw: 0.03, knuckle: 1.2, warts: 0, spikes: true },
+/**
+ * Proportions per hand. The style is a soft cartoon hand: chunky rounded fingers, a broad palm,
+ * a big thumb, no fine detail. `nails` adds rounded nails, `claw` the length of claws.
+ */
+export const HAND_SHAPE: Record<HandTier, { finger: number; width: number; palm: number; claw: number; nails: boolean; warts: number; spikes: boolean }> = {
+  human: { finger: 1, width: 1, palm: 1, claw: 0, nails: false, warts: 0, spikes: false },
+  goblin: { finger: 1.14, width: 0.86, palm: 0.95, claw: 0.016, nails: true, warts: 9, spikes: false },
+  wizard: { finger: 1.08, width: 0.93, palm: 0.98, claw: 0, nails: false, warts: 0, spikes: false },
+  demon: { finger: 1.08, width: 1.08, palm: 1.04, claw: 0.024, nails: true, warts: 0, spikes: true },
 };
 
 /** The 21 landmarks of the rest pose (MediaPipe order). */
@@ -39,16 +42,14 @@ export function restLandmarks(tier: HandTier): V3[] {
   const L: V3[] = [];
   L[0] = [0, 0, 0];
   const p = s.palm;
-  // Thumb: base of the palm, splayed out to the side
-  L[1] = [-0.027 * p, 0.022 * p, -0.006];
-  const thumbDir = norm([-0.52, 0.85, -0.06]);
-  const tl = [0.03, 0.03, 0.027].map((v) => v * (0.5 + 0.5 * s.finger));
-  L[2] = add(L[1], mul(norm([-0.62, 0.78, -0.08]), 0.034 * p));
-  L[3] = add(L[2], mul(thumbDir, tl[0]));
-  L[4] = add(L[3], mul(norm([-0.42, 0.9, -0.04]), tl[2]));
-  const mcp: V3[] = [[-0.025 * p, 0.087 * p, 0], [-0.0045 * p, 0.093 * p, 0], [0.0155 * p, 0.089 * p, 0], [0.033 * p, 0.079 * p, 0]];
-  const seg = [[0.041, 0.025, 0.021], [0.045, 0.029, 0.022], [0.042, 0.027, 0.021], [0.034, 0.02, 0.019]];
-  const fan = [-0.09, -0.015, 0.06, 0.15];
+  // Thumb: low on the palm, splayed out wide (like a mitten's thumb)
+  L[1] = [-0.03 * p, 0.018 * p, -0.006];
+  L[2] = add(L[1], mul(norm([-0.72, 0.66, -0.1]), 0.032 * p));
+  L[3] = add(L[2], mul(norm([-0.6, 0.8, -0.06]), 0.029 * (0.5 + 0.5 * s.finger)));
+  L[4] = add(L[3], mul(norm([-0.42, 0.9, -0.03]), 0.027 * (0.5 + 0.5 * s.finger)));
+  const mcp: V3[] = [[-0.029 * p, 0.084 * p, 0], [-0.0065 * p, 0.09 * p, 0], [0.0155 * p, 0.087 * p, 0], [0.035 * p, 0.077 * p, 0]];
+  const seg = [[0.036, 0.023, 0.02], [0.04, 0.026, 0.021], [0.037, 0.024, 0.02], [0.029, 0.019, 0.018]];
+  const fan = [-0.14, -0.035, 0.07, 0.2];
   for (let f = 0; f < 4; f++) {
     const d = norm([Math.sin(fan[f]), Math.cos(fan[f]), 0]);
     let at = mcp[f];
@@ -72,6 +73,9 @@ export const BONES: { from: number; to: number; name: string }[] = [
   { from: 17, to: 18, name: 'pinky1' }, { from: 18, to: 19, name: 'pinky2' }, { from: 19, to: 20, name: 'pinky3' },
 ];
 export const ELBOW: V3 = [0, -0.26, 0];
+/** Each bone's parent in the chain (-1 = none) and children. */
+const PARENT = [-1, 0, 1, 2, 3, 1, 5, 6, 1, 8, 9, 1, 11, 12, 1, 14, 15];
+const CHILDREN = PARENT.map((_, i) => PARENT.map((p, j) => (p === i ? j : -1)).filter((j) => j >= 0));
 
 // ---------------------------------------------------------------- signed distance primitives
 interface Prim {
@@ -179,31 +183,26 @@ function buildPrims(tier: HandTier) {
   const prims: Prim[] = [];
   const nails: Prim[] = [];
   const w = s.width;
-  // ---- palm
   const P = s.palm;
-  prims.push(roundBox([0.003 * P, 0.047 * P, 0.0005], [0.029 * P * w, 0.03 * P, 0.0058 * w], 0.0078 * w, 0.011));
-  for (const [i, x] of [[5, -0.012], [9, -0.002], [13, 0.009], [17, 0.018]] as [number, number][]) {
-    prims.push(roundCone([x * P, 0.014, 0.001], sub(L[i], [0, 0.006, 0]), 0.0098 * w, 0.0096 * w, 0.01));
-    // Knuckle bump on the back of the hand
-    prims.push(sphere(add(L[i], [0, 0.0005, 0.0062 * w]), 0.0072 * w * s.knuckle, 0.005));
+  // ---- palm: a soft, broad slab with rounded edges
+  prims.push(roundBox([0.003 * P, 0.045 * P, 0.0], [0.03 * P * w, 0.027 * P, 0.0055 * w], 0.0095 * w, 0.014));
+  for (const [i, x] of [[5, -0.014], [9, -0.003], [13, 0.009], [17, 0.019]] as [number, number][]) {
+    prims.push(roundCone([x * P, 0.016, 0.0], sub(L[i], [0, 0.004, 0]), 0.0108 * w, 0.011 * w, 0.012));
   }
-  // Mounds of muscle at the base of the thumb and along the little-finger side
-  const X: V3 = [1, 0, 0], Y: V3 = [0, 1, 0], Z: V3 = [0, 0, 1];
-  prims.push(ellipsoid([-0.023 * P, 0.035 * P, -0.0065], norm([0.85, 0.5, 0]), norm([-0.5, 0.85, 0]), Z, [0.0155 * w, 0.026 * P, 0.0125 * w], 0.012));
-  prims.push(ellipsoid([0.027 * P, 0.04 * P, -0.004], X, Y, Z, [0.0115 * w, 0.03 * P, 0.0105 * w], 0.012));
-  // Wrist: two side-by-side capsules give it an oval cross-section
-  for (const sx of [-1, 1]) prims.push(roundCone([sx * 0.0085, -0.05, 0], [sx * 0.009 * P, 0.012, -0.001], 0.0175 * w, 0.0185 * w, 0.014));
-  // Tendons on the back of the hand, fanning out to the knuckles
-  if (tier !== 'demon') for (const i of [5, 9, 13, 17]) prims.push(roundCone([L[i][0] * 0.35, 0.02, 0.0085 * w], add(L[i], [0, -0.006, 0.0075 * w]), 0.0022, 0.0028, 0.006));
+  // The big round pad at the base of the thumb
+  const Z: V3 = [0, 0, 1];
+  prims.push(ellipsoid([-0.022 * P, 0.03 * P, -0.004], norm([0.8, 0.6, 0]), norm([-0.6, 0.8, 0]), Z, [0.019 * w, 0.025 * P, 0.0135 * w], 0.014));
+  // Wrist and forearm: an oval column that widens gently toward the elbow
+  // Three side-by-side capsules give an oval cross-section about as thick as the palm
+  for (const sx of [-1, 0, 1]) prims.push(roundCone([sx * 0.015, -0.17, 0], [sx * 0.012 * P, 0.012, 0], 0.022 * w, 0.0155 * w, 0.02));
 
-  // ---- fingers
+  // ---- fingers: chunky tapered sausages with round tips
   const fingers: Finger[] = [];
-  const thumbDorsal = norm([-0.55, 0.05, 0.83]);
-  fingers.push({ ids: [1, 2, 3, 4], radius: [0.0128, 0.0118, 0.0108, 0.0092].map((r) => r * w), dorsal: thumbDorsal });
-  const widths = [1.0, 1.04, 0.97, 0.86];
+  fingers.push({ ids: [1, 2, 3, 4], radius: [0.0158, 0.0146, 0.0133, 0.0118].map((r) => r * w), dorsal: norm([-0.55, 0.05, 0.83]) });
+  const widths = [1.0, 1.03, 0.98, 0.88];
   for (let f = 0; f < 4; f++) {
     const base = 5 + f * 4;
-    fingers.push({ ids: [base, base + 1, base + 2, base + 3], radius: [0.0098, 0.0089, 0.0081, 0.007].map((r) => r * w * widths[f]), dorsal: Z });
+    fingers.push({ ids: [base, base + 1, base + 2, base + 3], radius: [0.0118, 0.0111, 0.0104, 0.0096].map((r) => r * w * widths[f]), dorsal: Z });
   }
   for (const fg of fingers) {
     const n = fg.ids.length;
@@ -214,31 +213,26 @@ function buildPrims(tier: HandTier) {
       const up = norm(cross(side, dir));
       const r0 = fg.radius[k], r1 = fg.radius[k + 1];
       const isTip = k === n - 2;
-      // The bone of the segment (the tip segment stops short; the rounded end reaches the landmark)
-      const end = isTip ? sub(b, mul(dir, r1 * 0.75)) : b;
-      prims.push(roundCone(a, end, r0, r1, 0.0045));
-      // Fleshy pad on the palm side, and a knuckle bump on the back of each joint
-      const segLen = len(sub(b, a));
-      const mid = add(a, mul(dir, segLen * (isTip ? 0.55 : 0.5)));
-      prims.push(ellipsoid(add(mid, mul(up, -r0 * 0.32)), side, dir, up, [r0 * 0.86, segLen * 0.42, r0 * 0.62], 0.004));
-      if (k > 0 || fg.ids[0] === 1) prims.push(sphere(add(a, mul(up, r0 * 0.28 * s.knuckle)), r0 * 0.78, 0.004));
-      if (isTip) {
-        // Nail: a thin shell on the back of the last segment
-        const nc = add(add(b, mul(dir, -segLen * 0.32)), mul(up, r1 * 0.62));
-        const nail = ellipsoid(nc, side, dir, up, [r1 * 0.78, segLen * 0.43, r1 * 0.3], 0.0012);
+      const end = isTip ? sub(b, mul(dir, r1 * 0.85)) : b;
+      prims.push(roundCone(a, end, r0, r1, 0.0022));
+      if (isTip && s.nails) {
+        // A rounded nail shell on the back of the tip
+        const segLen = len(sub(b, a));
+        const nc = add(add(b, mul(dir, -segLen * 0.3)), mul(up, r1 * 0.66));
+        const nail = ellipsoid(nc, side, dir, up, [r1 * 0.74, segLen * 0.4, r1 * 0.32], 0.0016);
         prims.push(nail);
         nails.push(nail);
         if (s.claw > 0) {
-          // Claw: curving forward and down from the nail
-          let at = add(add(b, mul(dir, -0.002)), mul(up, r1 * 0.45));
-          let rad = r1 * 0.58;
+          // Claw: curving forward and down from the nail, to a point
+          let at = add(add(b, mul(dir, -0.003)), mul(up, r1 * 0.4));
+          let rad = r1 * 0.6;
           const steps = 4;
           for (let c = 0; c < steps; c++) {
             const bend = (c + 1) / steps;
-            const d = norm(add(mul(dir, 1), mul(up, -0.55 * bend)));
+            const d = norm(add(dir, mul(up, -0.6 * bend)));
             const next = add(at, mul(d, s.claw / steps));
-            const r2 = rad * (c === steps - 1 ? 0.12 : 0.72);
-            const cp = roundCone(at, next, rad, r2, 0.0012);
+            const r2 = rad * (c === steps - 1 ? 0.15 : 0.74);
+            const cp = roundCone(at, next, rad, r2, 0.0015);
             prims.push(cp);
             nails.push(cp);
             at = next;
@@ -252,24 +246,21 @@ function buildPrims(tier: HandTier) {
   const R = rng(tier.length * 977);
   const warts: V3[] = [];
   for (let i = 0; i < s.warts; i++) {
-    // On the back of the hand and the fingers
-    const onFinger = R() < 0.45;
+    // A few big round warts on the back of the hand and fingers
+    const onFinger = R() < 0.35;
     let p: V3;
     if (onFinger) {
       const fg = fingers[1 + Math.floor(R() * 4)];
-      const k = Math.floor(R() * 2);
-      const a = L[fg.ids[k]], b = L[fg.ids[k + 1]];
-      const t = R();
-      p = add(add(a, mul(sub(b, a), t)), [(R() - 0.5) * 0.01, 0, fg.radius[k] * 0.95]);
-    } else p = [(R() - 0.5) * 0.06, 0.012 + R() * 0.075, 0.0165 * w];
-    const r = 0.0012 + R() * 0.0022;
+      const a = L[fg.ids[0]], b = L[fg.ids[1]];
+      p = add(add(a, mul(sub(b, a), 0.3 + R() * 0.5)), [0, 0, fg.radius[0] * 0.92]);
+    } else p = [(R() - 0.5) * 0.05, 0.02 + R() * 0.055, 0.0148 * w];
     warts.push(p);
-    prims.push(sphere(p, r, 0.0012));
+    prims.push(sphere(p, 0.0026 + R() * 0.0026, 0.002));
   }
   if (s.spikes) {
-    // Bony spikes rising from the knuckles and the back of the wrist
-    for (const i of [5, 9, 13, 17]) prims.push(roundCone(add(L[i], [0, -0.002, 0.009]), add(L[i], [0, 0.004, 0.026]), 0.0042, 0.0004, 0.0025));
-    for (const x of [-0.012, 0, 0.012]) prims.push(roundCone([x, -0.02, 0.014], [x * 1.2, -0.012, 0.03], 0.004, 0.0004, 0.0025));
+    // Little horns on the knuckles and the back of the wrist
+    for (const i of [5, 9, 13, 17]) prims.push(roundCone(add(L[i], [0, -0.004, 0.01]), add(L[i], [0, 0.003, 0.027]), 0.0055, 0.0008, 0.003));
+    for (const x of [-0.012, 0, 0.012]) prims.push(roundCone([x, -0.03, 0.014], [x * 1.2, -0.02, 0.031], 0.005, 0.0008, 0.003));
   }
   return { prims, nails, fingers, L, warts };
 }
@@ -311,7 +302,7 @@ export function generateHand(tier: HandTier, cell = 0.00125): HandMeshData {
     lo[a] = Math.min(lo[a], p.lo[a]);
     hi[a] = Math.max(hi[a], p.hi[a]);
   }
-  lo[1] = Math.max(lo[1], -0.046); // the sleeve/cuff hides everything below this
+  lo[1] = Math.max(lo[1], -0.15); // the forearm carries on below this as a plain tube (see viewhand.ts)
   const nx = Math.ceil((hi[0] - lo[0]) / cell) + 1, ny = Math.ceil((hi[1] - lo[1]) / cell) + 1, nz = Math.ceil((hi[2] - lo[2]) / cell) + 1;
   const field = new Float32Array(nx * ny * nz);
   const id = (i: number, j: number, k: number) => (k * ny + j) * nx + i;
@@ -413,7 +404,7 @@ export function generateHand(tier: HandTier, cell = 0.00125): HandMeshData {
     normal.set(g, v * 3);
   }
   // One pass of gentle smoothing (keeps the surface fair without losing the shape)
-  smoothMesh(position, idx, 0.35);
+  for (let k = 0; k < 3; k++) smoothMesh(position, idx, 0.4);
 
   // ---- attributes: nails, creases, thinness, warts, skin weights
   const mask = new Float32Array(count * 4);
@@ -447,15 +438,26 @@ export function generateHand(tier: HandTier, cell = 0.00125): HandMeshData {
       ws.push({ i: s.i, w: d });
     }
     ws.sort((a, b) => a.w - b.w);
+    // Only blend with the nearest bone's own neighbours in the chain (parent / child), never with
+    // another finger, or spreading the fingers would drag skin between them and make them look fat
+    const near = ws[0].i;
+    const allowed = new Set([near, PARENT[near], ...CHILDREN[near]]);
     const best = ws[0].w;
-    const sigma = 0.0055;
-    const top = ws.slice(0, 4).map((x) => ({ i: x.i, w: Math.exp(-((x.w - best) ** 2) / (sigma * sigma)) }));
+    const sigma = 0.0085;
+    const top = ws.filter((x) => allowed.has(x.i)).slice(0, 4).map((x) => ({ i: x.i, w: Math.exp(-((x.w - best) ** 2) / (sigma * sigma)) }));
+    while (top.length < 4) top.push({ i: near, w: 0 });
     // Fingertips and nails belong fully to their last bone
     if (nail > 0.5) for (const t of top) t.w = t.i === top[0].i ? 1 : 0;
     const sum = top.reduce((a, b) => a + b.w, 0);
     for (let k = 0; k < 4; k++) {
       skinIndex[v * 4 + k] = top[k].i;
       skinWeight[v * 4 + k] = top[k].w / sum;
+    }
+    // Wrist: blend palm and forearm over a long stretch so bending the wrist doesn't crease it
+    if (near <= 1 && q[1] < 0.025) {
+      const wf = smoothstep(0.03, -0.06, q[1]);
+      skinIndex.set([0, 1, 0, 0], v * 4);
+      skinWeight.set([wf, 1 - wf, 0, 0], v * 4);
     }
     // Wrinkles: near a knuckle, on the back or the palm side of a finger
     let crease = 0, jd = 1;
@@ -520,7 +522,7 @@ export type PoseAngles = number[][];
 export const POSES: Record<string, PoseAngles> = {
   open: [[0.15, 0.15, 0.1], [0.12, 0.12, 0.08], [0.1, 0.12, 0.08], [0.12, 0.14, 0.1], [0.16, 0.18, 0.12]],
   relaxed: [[0.25, 0.3, 0.2], [0.35, 0.4, 0.25], [0.4, 0.45, 0.3], [0.48, 0.5, 0.32], [0.55, 0.55, 0.35]],
-  ready: [[0.12, 0.2, 0.12], [0.1, 0.16, 0.1], [0.16, 0.2, 0.12], [0.24, 0.26, 0.16], [0.32, 0.3, 0.2]],
+  ready: [[0.1, 0.15, 0.1], [0.06, 0.1, 0.06], [0.08, 0.1, 0.06], [0.12, 0.14, 0.08], [0.16, 0.16, 0.1]],
   point: [[0.55, 0.75, 0.5], [0.0, 0.03, 0.02], [1.45, 1.6, 0.9], [1.45, 1.65, 0.9], [1.4, 1.65, 0.9]],
   peace: [[0.6, 0.8, 0.5], [0.0, 0.03, 0.02], [0.0, 0.03, 0.02], [1.45, 1.65, 0.9], [1.4, 1.65, 0.9]],
   three: [[0.6, 0.8, 0.5], [0.0, 0.04, 0.02], [0.0, 0.04, 0.02], [0.05, 0.06, 0.03], [1.4, 1.65, 0.9]],

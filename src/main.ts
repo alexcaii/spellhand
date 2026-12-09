@@ -6,6 +6,9 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { VignetteShader } from 'three/examples/jsm/shaders/VignetteShader.js';
 import './style.css';
+import { applyArtStyle, GradeShader, GRADE, ART, PaintShader, PAINT } from './artstyle';
+// The painted look has to be in place before any material is compiled
+applyArtStyle();
 import { shards, warmupObjects } from './fxkit';
 import { createHub, createWilds, type World } from './world';
 import { heightAt, WORLD_R, WATER_LEVEL } from './terrain';
@@ -13,7 +16,7 @@ import { ParticleSystem } from './particles';
 import { EnemySystem, type Enemy, type EnemyKind, type DamageType } from './enemies';
 import { SpellSystem, SPELLS } from './spells';
 import { HandTracker } from './hands';
-import type { Gesture } from './gestures';
+import { PINCH, type Gesture } from './gestures';
 import { Hud, GESTURE_COLOR, SPELL_IDS, type SpellId } from './hud';
 import { sfx, unlockAudio, audioContext } from './sfx';
 import { music } from './music';
@@ -71,6 +74,9 @@ let D = world.destructibles;
 const pmrem = new THREE.PMREMGenerator(renderer);
 let envRT: THREE.WebGLRenderTarget | null = null;
 const composer = new EffectComposer(renderer);
+// Anti-aliasing: the renderer's own antialias doesn't apply to post-processing buffers, so the
+// buffers get 4x multisampling (smooth edges on far trees, grass and hills instead of shimmer)
+composer.renderTarget1.samples = composer.renderTarget2.samples = 4;
 const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.05, 1200);
 camera.rotation.order = 'YXZ';
 composer.addPass(new RenderPass(scene, camera));
@@ -84,9 +90,18 @@ const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.
 bloom.enabled = QUALITY[qualityLevel].bloom;
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
+// Brush-painted filter (High graphics only), then the colour grade
+const paintPass = new ShaderPass(PaintShader);
+paintPass.enabled = PAINT.enabled && qualityLevel === 'high';
+composer.addPass(paintPass);
+// Screen filters (colour grade, dark corners): off, the picture is shown as rendered
+const gradePass = new ShaderPass(GradeShader);
+gradePass.enabled = GRADE.enabled;
+composer.addPass(gradePass);
 const vignette = new ShaderPass(VignetteShader);
 vignette.uniforms.offset.value = 0.95;
 vignette.uniforms.darkness.value = 1.05;
+vignette.enabled = GRADE.enabled;
 composer.addPass(vignette);
 
 /** Dress the scene for the current world: fog, sky light, sun, reflections, glow. */
@@ -97,9 +112,9 @@ function applyLook(look: Look) {
   fog.far = look.fogFar;
   hemi.color.set(look.hemiSky);
   hemi.groundColor.set(look.hemiGround);
-  hemi.intensity = look.hemiIntensity;
+  hemi.intensity = look.hemiIntensity * (ART.enabled ? ART.ambient : 1);
   sun.color.set(look.sunColor);
-  sun.intensity = look.sunIntensity;
+  sun.intensity = look.sunIntensity * (ART.enabled ? ART.sun : 1);
   sunOffset.set(...look.sunDir).normalize().multiplyScalar(90);
   renderer.toneMappingExposure = look.exposure;
   envRT?.dispose();
@@ -156,6 +171,8 @@ function resize() {
   smoke.setScale(ps);
   flames.setScale(ps);
   runeOverlay.resize();
+  const pr = renderer.getPixelRatio();
+  paintPass.uniforms.uTexel.value.set(1 / (w * pr), 1 / (h * pr));
 }
 addEventListener('resize', resize);
 resize();
@@ -218,6 +235,7 @@ function applyQuality(level: QualityLevel) {
   renderer.setPixelRatio(pr);
   composer.setPixelRatio(pr);
   bloom.enabled = q.bloom;
+  paintPass.enabled = PAINT.enabled && level === 'high';
   world.grass.setPatches(q.grass);
   world.decor.setDensity(q.decor);
   world.ambientFx = q.ambientFx;
@@ -260,7 +278,11 @@ addEventListener('keydown', (e) => {
   keys.add(e.code);
   if (e.code === 'Space') e.preventDefault();
   if (e.code === 'KeyF') peacePulse = 0.12;
-  if (e.code === 'KeyE') shopKey = true;
+  if (e.code === 'KeyB' && state === 'playing' && !shop.isOpen) pickNose();
+  if (e.code === 'KeyE') {
+    if (shop.isOpen) closeShop();
+    else shopKey = true;
+  }
   if (e.code === 'Escape' && shop.isOpen) closeShop();
   const n = ['Digit1', 'Digit2', 'Digit3', 'Digit4'].indexOf(e.code);
   if (n >= 0) setElement(ELEMENTS[n]);
@@ -351,15 +373,29 @@ const BASE_COINS: Record<EnemyKind, number> = { blob: 3, wisp: 4, brute: 12 };
 /** Monsters appear at least this far from you, so you can find your feet. */
 const SPAWN_MIN_DIST = 26;
 let wave = 0, waveKills = 0, waveBreak = 0, cleared = false;
+/** Hand Emporium: how close to stand, palm-hold time to open, and when it re-arms after you leave. */
+const SHOP = { reach: 5.2, hold: 1.4, leaveDistance: 6.5, rearm: 1.5, fistToLeave: 0.7 };
+let shopArmed = true, shopRest = 0, shopFist = 0, castLock = 0;
 let shake = 0, restartHold = 0, elapsed = 0, crumbleCd = 0, hazardCd = 0, gateCd = 0, lockToastCd = 0, shopHold = 0;
 let prevGesture: Gesture = 'none';
 let wasUsingHand = false;
 let charging = false, charge = 0;
 let drawing = false;
 let stroke: Pt[] = [];
+/**
+ * Drawing runes with your hand, like mouse sensitivity: 1 = the same as aiming, 0.5 = your hand
+ * moves twice as far for the same size of rune. Lower = calmer, more precise drawing.
+ */
+export const RUNE_DRAW = { sensitivity: 0.5, grace: 0.3 };
+/** Seconds the pinch has been lost while drawing (the pen stays down for RUNE_DRAW.grace). */
+let penUp = 0;
+const drawFrom = { x: 0.5, y: 0.5 }, drawRaw = { x: 0.5, y: 0.5 };
 const cd = Object.fromEntries(SPELL_IDS.map((k) => [k, 0])) as Record<SpellId, number>;
 const CD_MAX = Object.fromEntries(SPELL_IDS.map((k) => [k, 1])) as Record<SpellId, number>;
 const aim = new THREE.Vector2(0.5, 0.5);
+/** Where you're actually aiming on screen (camera: where your index finger points). */
+const pointAim = new THREE.Vector2(0.5, 0.5), pointTmp = new THREE.Vector2();
+let pointAimed = false;
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 // ---------------------------------------------------------------- elements
@@ -404,6 +440,8 @@ function startGame() {
 
 function resetCasting() {
   charging = false; charge = 0; drawing = false; stroke = [];
+  booger = false;
+  flickArmed = false;
   for (const k of SPELL_IDS) cd[k] = 0;
 }
 
@@ -528,7 +566,7 @@ function updateGateLabels() {
     const def = WILD_DEFS[g.dest as WildId];
     const open = save.cleared >= def.tier - 1;
     g.setLocked(!open);
-    const prev = def.tier > 1 ? WILD_DEFS[WILDS[def.tier - 2]].name : '';
+    const prev = WILDS.filter((w) => WILD_DEFS[w].tier === def.tier - 1).map((w) => WILD_DEFS[w].name).join(' or ');
     g.setLabel([
       { text: def.name, size: 86, color: open ? def.color : '#9a94a8' },
       { text: `${STARS(def.tier)}  ${save.cleared >= def.tier ? '· cleared ✓' : ''}`, size: 48, color: '#ffe28a' },
@@ -689,7 +727,7 @@ function waveCleared() {
     save.cleared = Math.max(save.cleared, def.tier);
     writeSave(save);
     hud.toast(`🏆 ${def.name} cleared!`, false, 3.5);
-    const next = WILDS[def.tier];
+    const next = WILDS.find((w) => WILD_DEFS[w].tier === def.tier + 1);
     setTimeout(() => state === 'playing' && hud.toast(first && next ? `The portal to ${WILD_DEFS[next].name} is open` : 'Head back through the portal to bank your coins', true, 4), 3600);
     sfx.fanfare();
     // A shower of treasure, then every coin on the ground flies to you
@@ -736,7 +774,7 @@ function updateInteractions(dt: number, gesture: Gesture, usingHand: boolean) {
       if (g.locked) {
         if (lockToastCd <= 0) {
           const def = WILD_DEFS[g.dest as WildId];
-          hud.toast(`🔒 Clear ${WILD_DEFS[WILDS[def.tier - 2]].name} first`, true);
+          hud.toast(`🔒 Clear ${WILDS.filter((w) => WILD_DEFS[w].tier === def.tier - 1).map((w) => WILD_DEFS[w].name).join(' or ')} first`, true);
           sfx.deny();
           lockToastCd = 1.5;
         }
@@ -750,15 +788,22 @@ function updateInteractions(dt: number, gesture: Gesture, usingHand: boolean) {
       }
     }
   }
-  // The shop: E (keyboard) or hold an open palm near the counter
+  // The shop: E (keyboard) or hold an open palm near the counter. After you leave, it won't pull
+  // you back in until you step away or put your hand down for a moment.
   if (world.shop) {
     const d = Math.hypot(player.pos.x - world.shop.center.x, player.pos.z - world.shop.center.z);
-    if (d < 5.2) {
+    if (!shopArmed) {
+      shopRest = !usingHand || gesture !== 'open' ? shopRest + dt : 0;
+      if (d > SHOP.leaveDistance || shopRest > SHOP.rearm) shopArmed = true;
+    }
+    if (d < SHOP.reach) {
       if (usingHand) {
-        shopHold = gesture === 'open' ? shopHold + dt : Math.max(0, shopHold - dt * 2);
-        prompt = 'Hold an open palm ✋ to trade at the Hand Emporium';
-        progress = shopHold / 1.1;
-        if (shopHold > 1.1) openShop();
+        if (shopArmed) {
+          shopHold = gesture === 'open' ? shopHold + dt : Math.max(0, shopHold - dt * 2);
+          prompt = 'Hold an open palm ✋ to trade at the Hand Emporium';
+          progress = shopHold / SHOP.hold;
+          if (shopHold > SHOP.hold) openShop();
+        } else prompt = 'Lower your hand (or step away) to trade again';
       } else {
         prompt = 'Press E to trade at the Hand Emporium';
         if (shopKey) openShop();
@@ -770,16 +815,23 @@ function updateInteractions(dt: number, gesture: Gesture, usingHand: boolean) {
 }
 function openShop() {
   shopHold = 0;
-  shop.open();
+  shop.open(tracker.ready);
   hud.prompt(null);
   document.exitPointerLock();
   resetCasting();
 }
 function closeShop() {
   shop.close();
-  shopKey = false;
-  if (mouseMode) hud.toast('Click to look around', true);
 }
+shop.onClose = () => {
+  shopKey = false;
+  // Don't reopen straight away while you're still standing at the counter with an open palm
+  shopHold = 0;
+  shopArmed = false;
+  shopRest = 0;
+  castLock = 0.6; // the fist you left with shouldn't fire a spell
+  if (mouseMode) hud.toast('Click to look around', true);
+};
 
 // ---------------------------------------------------------------- aiming
 const raycaster = new THREE.Raycaster();
@@ -807,6 +859,35 @@ function aimAt(ax: number, ay: number): AimInfo {
   return { point: t !== null ? ray.at(t, new THREE.Vector3()) : ray.at(90, new THREE.Vector3()), enemy: null };
 }
 
+// ---------------------------------------------------------------- picking your nose
+/** Something is stuck to your fingertip, ready to flick. */
+let booger = false;
+let noseHold = 0, sinceNose = 99;
+/** Seconds of fingertip on the nose to pick one. */
+const NOSE_HOLD = 0.35;
+let flickArmed = false;
+function pickNose() {
+  if (booger) return;
+  booger = true;
+  flickArmed = false;
+  noseHold = 0;
+  sfx.squelch();
+  hud.toast(tracker.ready ? '🟢 Got one! Pinch, then snap your finger open to flick it' : '🟢 Got one! Click to flick it', true, 2.8);
+}
+function updateNose(dt: number, usingHand: boolean) {
+  if (!usingHand) return;
+  if (tracker.atNose) {
+    sinceNose = 0;
+    if (!booger) {
+      noseHold += dt;
+      if (noseHold > NOSE_HOLD) pickNose();
+    }
+  } else {
+    sinceNose += dt;
+    noseHold = Math.max(0, noseHold - dt * 0.6);
+  }
+}
+
 // ---------------------------------------------------------------- casting
 let needCd = 0;
 function needHand(msg: string) {
@@ -820,6 +901,25 @@ function updateCasting(g: Gesture, usingHand: boolean, dt: number, info: AimInfo
   const hand = HANDS[save.hand];
   const cdm = cooldownMul(save);
 
+  // A booger on your finger: a flick (or pointing / clicking) sends it flying instead of a bolt
+  // Flick like a real flick: hold your index against your thumb (a pinch), then let it snap open.
+  // With the mouse, just click.
+  let flicked = false;
+  if (booger && sinceNose > 0.35) {
+    if (!usingHand) flicked = g === 'point';
+    else if (g === 'pinch') flickArmed = true;
+    else if (flickArmed) flicked = true;
+  }
+  if (flicked) {
+    flickArmed = false;
+    spells.castBooger(handOrb.position, info.point, info.enemy);
+    booger = false;
+    cd.bolt = CD_MAX.bolt = 0.45;
+    viewHand.kick(1);
+    prevGesture = g;
+    wasUsingHand = usingHand;
+    return;
+  }
   if (g === 'point' && cd.bolt <= 0) {
     spells.castBolt(handOrb.position, info.point, info.enemy, element);
     cd.bolt = CD_MAX.bolt = BOLT_COOLDOWN[element] * cdm;
@@ -918,8 +1018,8 @@ function ambient(dt: number) {
     p.y = Math.max(heightAt(p.x, p.z), WATER_LEVEL) + h0 + Math.random() * (h1 - h0);
     return p;
   };
-  if (id === 'hub' || id === 'woods') {
-    if (Math.random() < dt * (id === 'woods' ? 26 : 18)) particles.emit(around(50, 0.5, 2.5), { count: 1, color: 0xfff27a, color2: 0x9cff8a, intensity: 2.2, speed: 0.35, life: 4, size: 0.12, drag: 0 });
+  if (id === 'hub' || id === 'woods' || id === 'highlands') {
+    if (Math.random() < dt * (id === 'hub' ? 18 : 26)) particles.emit(around(50, 0.5, 2.5), { count: 1, color: 0xfff27a, color2: 0x9cff8a, intensity: 2.2, speed: 0.35, life: 4, size: 0.12, drag: 0 });
   } else if (id === 'frost') {
     for (let i = 0; i < 6; i++) if (Math.random() < dt * 30) smoke.emit(around(46, 6, 14), { count: 1, color: 0xffffff, color2: 0xdfeeff, alpha: 0.9, speed: 0.6, dir: new THREE.Vector3(0.4, -1, 0.2), spread: 0.3, life: 7, size: 0.07, gravity: 0.6, drag: 1.6, grow: 0 });
   } else if (id === 'ember') {
@@ -985,17 +1085,49 @@ function step() {
     penPt = locked ? pen : { x: mouse.x, y: mouse.y };
   }
   peacePulse = Math.max(0, peacePulse - dt);
-  shop.handCursor(tracker.pen.x, tracker.pen.y, gesture === 'pinch', shop.isOpen && usingHand);
+  // In the shop the cursor follows your palm (steady while you pinch to click)
+  shop.handCursor(aim.x, aim.y, gesture === 'pinch', shop.isOpen && usingHand);
+  // In the shop: make a fist for a moment to leave
+  shopFist = shop.isOpen && usingHand && gesture === 'fist' ? shopFist + dt : 0;
+  if (shopFist > SHOP.fistToLeave) {
+    shopFist = 0;
+    closeShop();
+  }
   if (busy) gesture = 'open';
 
   // Rune drawing (pinch in the air, or right-drag with the mouse)
-  if (gesture === 'pinch' && state === 'playing') {
-    if (!drawing) { drawing = true; stroke = []; }
+  // With the camera, a pinch lost for a moment (fast move, tracking hiccup) doesn't end the stroke
+  // (no rune drawing while you're picking your nose or holding a booger: that pinch is the flick)
+  const noseBusy = usingHand && !drawing && (booger || tracker.atNose || noseHold > 0.05);
+  const pinching = gesture === 'pinch' && state === 'playing' && !noseBusy;
+  penUp = pinching ? 0 : penUp + dt;
+  const camDrawing = tracker.ready && !mouse.right;
+  const holdingPen = drawing && camDrawing && !pinching && penUp < RUNE_DRAW.grace && state === 'playing';
+  if (holdingPen) {
+    // Pen still down: wait for the pinch to come back (the stroke joins up across the gap)
+  } else if (pinching) {
+    if (!drawing) {
+      drawing = true;
+      stroke = [];
+      // Remember where the pen went down: the stroke grows from here at the drawing sensitivity
+      drawFrom.x = penPt.x; drawFrom.y = penPt.y;
+      drawRaw.x = tracker.penRaw.x; drawRaw.y = tracker.penRaw.y;
+    }
+    if (usingHand) {
+      const gx = (RUNE_DRAW.sensitivity * 0.5) / HandTracker.REACH_X, gy = (RUNE_DRAW.sensitivity * 0.5) / HandTracker.REACH_Y;
+      penPt = {
+        x: THREE.MathUtils.clamp(drawFrom.x + (tracker.penRaw.x - drawRaw.x) * gx, 0, 1),
+        y: THREE.MathUtils.clamp(drawFrom.y + (tracker.penRaw.y - drawRaw.y) * gy, 0, 1),
+      };
+    }
+    // Only ink while the fingertips really touch: as they open to stop, the pen point slides,
+    // and drawing that would leave a tail at the end of the rune
+    const inking = !usingHand || tracker.pinchGap < PINCH.start;
     const last = stroke[stroke.length - 1];
-    if (!last || Math.hypot(penPt.x - last.x, penPt.y - last.y) > 0.003) stroke.push({ x: penPt.x, y: penPt.y });
+    if (inking && (!last || Math.hypot(penPt.x - last.x, penPt.y - last.y) > 0.003)) stroke.push({ x: penPt.x, y: penPt.y });
   } else if (drawing) {
     drawing = false;
-    finishStroke(usingHand);
+    finishStroke(usingHand || camDrawing);
     stroke = [];
   }
 
@@ -1027,7 +1159,18 @@ function step() {
   camera.rotation.set(player.pitch, player.yaw, 0);
   camera.updateMatrixWorld();
 
-  const info = aimAt(aim.x, aim.y);
+  // With the camera, you aim where your index finger points (the palm still moves the hand and
+  // turns you); with the mouse, at the cursor
+  if (usingHand && viewHand.ready && viewHand.pointingAt(camera, pointTmp)) {
+    if (!pointAimed) pointAim.copy(pointTmp);
+    pointAim.lerp(pointTmp, 1 - Math.exp(-dt * 18));
+    pointAim.set(THREE.MathUtils.clamp(pointAim.x, 0.02, 0.98), THREE.MathUtils.clamp(pointAim.y, 0.02, 0.98));
+    pointAimed = true;
+  } else {
+    pointAim.copy(aim);
+    pointAimed = false;
+  }
+  const info = aimAt(pointAim.x, pointAim.y);
   // Ground target circle: frozen while drawing a rune so the spell lands where you chose
   if (!drawing && state === 'playing') {
     const ray = raycaster.ray;
@@ -1045,7 +1188,7 @@ function step() {
   handGlow.set(ELEMENT_INFO[element].color);
   const tipGlow = state !== 'playing' || busy ? 0.15 : gesture === 'point' ? 1 : gesture === 'peace' ? 0.8 : drawing ? 0.9 : 0.35;
   viewHand.visible = state !== 'menu' && !shop.isOpen;
-  viewHand.update(dt, camera, gesture, usingHand ? tracker.joints : null, tracker.isLeft, aim, handGlow, tipGlow, charge, player.walkPhase);
+  viewHand.update(dt, camera, gesture, usingHand ? tracker.joints : null, tracker.isLeft, aim, handGlow, tipGlow, charge, player.walkPhase, usingHand ? tracker.handSize / tracker.neutralSize : 1, booger && state === 'playing');
   // Spells leave from your index fingertip: on screen they start right at it, but a little further
   // out along the same line of sight so their glow doesn't blind you
   if (viewHand.ready && viewHand.visible && viewHand.indexTip(tmp)) handOrb.position.copy(camera.position).addScaledVector(tmp.sub(camera.position).normalize(), 1.4);
@@ -1060,7 +1203,9 @@ function step() {
       hp = Math.min(HEALTH.max, hp + HEALTH.regenPerSec * dt);
       hud.setHp(hp, HEALTH.max);
     }
-    if (!drawing && !busy) updateCasting(gesture, usingHand, dt, info);
+    if (!busy) updateNose(dt, usingHand);
+    castLock -= dt;
+    if (!drawing && !busy && castLock <= 0) updateCasting(gesture, usingHand, dt, info);
     if (!shop.isOpen) updateInteractions(dt, usingHand ? tracker.gesture : gesture, usingHand);
     spawnTick(dt);
     enemies.update(dt, player.pos, onEnemyReach, (p, r) => D.collideCircle(p, r, p.y + 0.2, p.y + 1.6));
@@ -1131,8 +1276,9 @@ function step() {
   const active: SpellId | null = drawing ? null : charging ? 'orb' : gesture === 'point' ? 'bolt' : gesture === 'peace' ? 'strike' : null;
   hud.setActive(state === 'playing' ? active : null);
   hud.setCooldowns(Object.fromEntries(SPELL_IDS.map((k) => [k, cd[k] / CD_MAX[k]])) as Record<SpellId, number>);
-  hud.setGesture(gesture, usingHand, tracker.ready);
-  hud.setReticle(aim.x * innerWidth, aim.y * innerHeight, !!info.enemy, charge, orbColor, !drawing && !busy);
+  const noseNote = !usingHand ? null : booger ? (flickArmed ? '🟢 Let go to flick!' : '🟢 Booger ready · pinch, then let go') : tracker.atNose || noseHold > 0.05 ? `👃 Picking… ${Math.round(Math.min(1, noseHold / NOSE_HOLD) * 100)}%` : null;
+  hud.setGesture(gesture, usingHand, tracker.ready, noseNote);
+  hud.setReticle(pointAim.x * innerWidth, pointAim.y * innerHeight, !!info.enemy, charge, orbColor, !drawing && !busy);
   hud.showLockHint(state === 'playing' && mouseMode && !locked && !lockFailed && !busy);
 
   composer.render();
@@ -1143,7 +1289,7 @@ requestAnimationFrame(frame);
 if (import.meta.env.DEV) {
   Object.assign(window, {
     spellhand: {
-      THREE, scene, camera, enemies, spells, tracker, player, runes, fire, groundTarget, renderer, composer, step, applyQuality, setQualityPref, fpsWatch, music, coins, save, shop, travel, viewHand, applyProgress,
+      pointAim, aim, THREE, scene, camera, enemies, spells, tracker, player, runes, fire, groundTarget, renderer, composer, step, applyQuality, setQualityPref, fpsWatch, music, coins, save, shop, travel, viewHand, applyProgress,
       get world() { return world; },
       get D() { return D; },
       give(n: number) { save.coins += n; writeSave(save); hud.setCoins(save.coins, carried); },

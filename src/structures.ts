@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Destructibles, KindDef, AddOptions } from './destructibles';
 import { heightAt } from './terrain';
 import { windUniforms } from './grass';
@@ -36,6 +37,40 @@ export function organic(geo: THREE.BufferGeometry, jitter: number, dark: number,
   return g;
 }
 
+/**
+ * A fluffy, rounded canopy: a cluster of soft puffs whose normals point out from the middle of the
+ * whole clump, so light wraps around it like a cloud (the painted-tree look). Fits in a unit box.
+ */
+function puffyCanopy() {
+  const parts: THREE.BufferGeometry[] = [];
+  // Few, low-poly puffs: there are hundreds of trees, and the smooth normals make them look round anyway
+  const puffs: [number, number, number, number][] = [[0, 0, 0, 0.37], [0.21, 0.05, 0.05, 0.26], [-0.2, 0.04, -0.07, 0.26], [0.04, 0.17, -0.18, 0.24], [-0.05, 0.15, 0.19, 0.24], [0.0, 0.25, 0.0, 0.22]];
+  for (const [x, y, z, r] of puffs) {
+    const g = new THREE.IcosahedronGeometry(r, 1);
+    g.translate(x, y, z);
+    parts.push(g);
+  }
+  const g = mergeGeometries(parts)!;
+  const p = g.getAttribute('position') as THREE.BufferAttribute;
+  const n = g.getAttribute('normal') as THREE.BufferAttribute;
+  const col = new Float32Array(p.count * 3);
+  const v = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i);
+    // Cloud-like light: normals mostly point out from the clump's centre, a little of each puff's own
+    const own = new THREE.Vector3().fromBufferAttribute(n, i);
+    const out = v.clone().sub(new THREE.Vector3(0, -0.05, 0)).normalize();
+    out.lerp(own, 0.3).normalize();
+    n.setXYZ(i, out.x, out.y, out.z);
+    // Darker underneath and inside, lighter on top
+    const t = THREE.MathUtils.clamp((v.y + 0.45) / 0.9, 0, 1);
+    const c = 0.62 + t * 0.5;
+    col.set([c, c, c], i * 3);
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  return g;
+}
+
 /** Foliage sways in the wind (tied to the same wind as the grass). */
 function swaying(mat: THREE.MeshStandardMaterial, amount: number) {
   mat.onBeforeCompile = (shader) => {
@@ -66,7 +101,7 @@ export function createKinds(): Record<string, KindDef> {
   const std = (roughness = 0.85) => new THREE.MeshStandardMaterial({ roughness, flatShading: true });
   const vstd = (roughness = 0.85) => new THREE.MeshStandardMaterial({ roughness, flatShading: true, vertexColors: true });
   // Lumpy, shaded shapes for nature
-  const canopy = organic(new THREE.IcosahedronGeometry(0.5, 1), 0.16, 0.6, 1.12, 2);
+  const canopy = puffyCanopy();
   const pineGeo = organic(new THREE.ConeGeometry(0.5, 1, 10, 3), 0.12, 0.62, 1.1, 3);
   const trunkGeo = organic(new THREE.CylinderGeometry(0.38, 0.5, 1, 8, 2), 0.07, 0.72, 1.02, 4, true);
   const rockGeo = organic(new THREE.DodecahedronGeometry(0.5, 1), 0.13, 0.78, 1.08, 5);
@@ -88,7 +123,7 @@ export function createKinds(): Record<string, KindDef> {
     roof: { geo: box, mat: triplanar(std(0.7), T.roof, 1.5), hp: 2, debrisMax: 160 },
     glow: { geo: box, mat: new THREE.MeshBasicMaterial(), hp: 1, shatter: true, castShadow: false },
     trunk: { geo: trunkGeo, mat: triplanar(vstd(0.9), T.bark, 1.4), hp: 3 },
-    leaves: { geo: canopy, mat: triplanar(swaying(vstd(0.8), 0.035), T.leaves, 1.1, 0.7), hp: 1.5, shatter: true },
+    leaves: { geo: canopy, mat: triplanar(swaying(new THREE.MeshStandardMaterial({ roughness: 0.9, vertexColors: true }), 0.035), T.leaves, 1.1, 0.32), hp: 1.5, shatter: true },
     pine: { geo: pineGeo, mat: triplanar(swaying(vstd(0.8), 0.025), T.leaves, 1.6, 0.6), hp: 1.5, shatter: true },
     rock: { geo: rockGeo, mat: triplanar(vstd(0.95), T.rock, 0.7), hp: 6, fragments: 4, debrisMax: 160 },
     crystal: { geo: octa, mat: new THREE.MeshBasicMaterial(), hp: 1, shatter: true, castShadow: false },
@@ -514,7 +549,7 @@ export function lampPost(c: Ctx, x: number, z: number) {
 const OAK = [0x4f9e4a, 0x5fb055, 0x3f8a46, 0x7ec25a, 0x6aa84f];
 const AUTUMN = [0xe0a243, 0xd86f3a, 0xe8c547];
 const BLOSSOM = [0xf4a9c8, 0xffc4dc, 0xf7d0e6];
-const PINE = [0x2f6f4e, 0x3a7d55, 0x2c5e48];
+const PINE = [0x3f8a5a, 0x4a9662, 0x387a52];
 
 export function fallenLog(c: Ctx, x: number, z: number, yaw: number, s: number) {
   const q = new THREE.Quaternion().setFromAxisAngle(UP, yaw).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI / 2));

@@ -21,22 +21,31 @@ export class Shop {
   private readonly cursor = $('handCursor');
   private wasPinch = false;
   private hover: HTMLElement | null = null;
+  private hoverBtn: HTMLButtonElement | null = null;
+
+  /** Called when the shop closes (by any button). */
+  onClose: () => void = () => {};
 
   constructor(private readonly save: Save) {
     $('shopClose').addEventListener('click', () => this.close());
+    $('shopLeave').addEventListener('click', () => this.close());
   }
 
-  open() {
+  /** `handMode`: playing with the camera, so show how to click with a pinch. */
+  open(handMode = false) {
     this.isOpen = true;
+    $('shopHandHelp').classList.toggle('hidden', !handMode);
     $('shopQuote').textContent = QUOTES[Math.floor(Math.random() * QUOTES.length)];
     this.render();
     this.el.classList.remove('hidden');
   }
 
   close() {
+    if (!this.isOpen) return;
     this.isOpen = false;
     this.el.classList.add('hidden');
     this.cursor.classList.add('hidden');
+    this.onClose();
   }
 
   render() {
@@ -134,16 +143,22 @@ export class Shop {
     this.cursor.style.transform = `translate(${px}px, ${py}px)`;
     this.cursor.classList.toggle('pinch', pinch);
     const under = document.elementFromPoint(px, py) as HTMLElement | null;
+    // Pointing anywhere on a card means its button; also any loose button (Leave, ✕)
     const card = under?.closest('.card') as HTMLElement | null;
+    const btn = ((under?.closest('button') as HTMLButtonElement | null) ?? (card?.querySelector('button') as HTMLButtonElement | null)) || null;
     if (card !== this.hover) {
       this.hover?.classList.remove('hover');
       card?.classList.add('hover');
       this.hover = card;
     }
-    if (pinch && !this.wasPinch) {
-      const btn = (under?.closest('button') ?? card?.querySelector('button')) as HTMLButtonElement | null;
-      if (btn && !btn.disabled) btn.click();
+    if (btn !== this.hoverBtn) {
+      this.hoverBtn?.classList.remove('hover');
+      btn?.classList.add('hover');
+      this.hoverBtn = btn;
     }
+    this.cursor.classList.toggle('over', !!btn && !btn.disabled);
+    // Click when the fingers touch (not while they stay together)
+    if (pinch && !this.wasPinch && btn && !btn.disabled) btn.click();
     this.wasPinch = pinch;
   }
 }

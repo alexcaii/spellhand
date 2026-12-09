@@ -13,9 +13,9 @@ import {
 /** Tweak these to rebalance spells. */
 export const SPELLS = {
   // Bolt speeds are in m/s: slower = easier to see (homing still steers them onto targets)
-  bolt: { speed: 21, damage: 1, cooldown: 0.25 },
+  bolt: { speed: 21, damage: 1, cooldown: 0.55 },
   iceShard: { speed: 24, damage: 1 },
-  waterJet: { speed: 18, damage: 0.35, push: 3, soak: 6 },
+  waterJet: { speed: 18, damage: 0.9, push: 3, soak: 6 },
   windBlade: { speed: 19, damage: 0.7, push: 9, lift: 2.5 },
   lightning: { damage: 3, chainDamage: 2, chainCount: 2, chainRange: 7, wetChainRange: 14, cooldown: 1.0 },
   orb: { speed: 15, minDamage: 2, maxBonus: 6, minRadius: 2, maxBonusRadius: 3.5, chargeTime: 1.2, cooldown: 0.5 },
@@ -35,6 +35,8 @@ export const SPELLS = {
   rain: { radius: 8, life: 8 },
   gale: { length: 28, halfAngle: 0.45, speed: 45, push: 18, lift: 3.5, damage: 0.5 },
   storm: { radius: 8, life: 6.5, interval: 0.5, damage: 2 },
+  // Picked from your nose and flicked: big damage, sticky (slows)
+  booger: { speed: 17, gravity: 7, damage: 4, slow: 5 },
   // ꩜ spiral runes (Demon Hand)
   inferno: { meteors: 9, radius: 9, spacing: 0.32 },
   absoluteZero: { radius: 15, damage: 4, freeze: 7 },
@@ -43,7 +45,7 @@ export const SPELLS = {
 };
 
 interface Projectile {
-  kind: 'bolt' | 'orb' | 'meteor' | 'icicle';
+  kind: 'bolt' | 'orb' | 'meteor' | 'icicle' | 'booger';
   element: Element;
   mesh: THREE.Mesh;
   vel: THREE.Vector3;
@@ -79,6 +81,18 @@ const boltGeo = new THREE.SphereGeometry(0.12, 10, 8);
 const boltMat = new THREE.MeshBasicMaterial({ color: hdr(5, 3.6, 1.6) }); // white-hot core
 const iceMat = iceMaterial;
 const dropGeo = new THREE.SphereGeometry(0.13, 10, 8);
+const boogerGeo = (() => {
+  const g = new THREE.SphereGeometry(0.16, 16, 12);
+  const p = g.getAttribute('position') as THREE.BufferAttribute;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    const k = 1 + Math.sin(x * 40) * 0.14 + Math.cos(y * 33 + z * 21) * 0.12;
+    p.setXYZ(i, x * k * 1.25, y * k * 0.8, z * k);
+  }
+  g.computeVertexNormals();
+  return g;
+})();
+const boogerMat = new THREE.MeshPhysicalMaterial({ color: 0x9cc23a, emissive: 0x1a2a04, roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.05 });
 const waterMat = new THREE.MeshStandardMaterial({ color: 0x3f9fe0, emissive: 0x0a2640, roughness: 0.04, metalness: 0.05, transparent: true, opacity: 0.85 });
 const bladeGeo = new THREE.TorusGeometry(0.6, 0.05, 6, 24, Math.PI).translate(0, -0.3, 0);
 const bladeMat = new THREE.MeshBasicMaterial({ color: hdr(1.6, 2.2, 1.8), transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
@@ -432,6 +446,20 @@ export class SpellSystem {
     this.flashAt(end, 0xffe2a0, 160);
     sfx.beam();
     this.onShake(0.5);
+  }
+
+  /** A booger flicked off your fingertip: arcs toward the target and splats. */
+  castBooger(origin: THREE.Vector3, target: THREE.Vector3, homing: Enemy | null) {
+    const s = SPELLS.booger;
+    const d = target.clone().sub(origin);
+    const dist = d.length();
+    d.normalize();
+    d.y += Math.min(0.6, (s.gravity * dist) / (2 * s.speed * s.speed));
+    const mesh = new THREE.Mesh(boogerGeo, boogerMat);
+    mesh.castShadow = true;
+    this.addProjectile({ kind: 'booger', element: 'water', mesh, speed: s.speed, damage: s.damage, aoe: 0, radius: 0.35, life: 4, charge: 0, gravity: s.gravity, target: homing }, origin, d.normalize());
+    this.mist.emit(origin, { count: 6, color: 0xa8d04a, alpha: 0.8, speed: 2, life: 0.4, size: 0.08, gravity: 6 });
+    sfx.flick();
   }
 
   /** Drawn ◯ rune: a burning meteor falls onto the target. */
@@ -1184,6 +1212,14 @@ export class SpellSystem {
       this.mist.emit(pos.clone().setY(pos.y + 2), { count: 2, color: 0xeaf8ff, alpha: 0.4, speed: 0.5, life: 0.6, size: 0.6, grow: 1 });
       return;
     }
+    if (p.kind === 'booger') {
+      p.mesh.rotation.x += dt * 9;
+      p.mesh.rotation.y += dt * 6;
+      const w = 1 + Math.sin(p.life * 40) * 0.12;
+      p.mesh.scale.set(w, 1 / w, w);
+      if (Math.random() < 0.5) this.mist.emit(pos, { count: 1, color: 0x9cc23a, color2: 0x6a8a1a, alpha: 0.85, speed: 0.3, life: 0.6, size: 0.07, gravity: 8, grow: 0 });
+      return;
+    }
     if (p.kind === 'meteor') {
       p.mesh.rotation.x += dt * 2;
       p.mesh.rotation.z += dt * 1.4;
@@ -1237,6 +1273,19 @@ export class SpellSystem {
   private explode(p: Projectile, hit: Enemy | null, piece: Piece | null) {
     const pos = p.mesh.position;
     if (p.kind === 'icicle') return this.icicleImpact(pos.clone().setY(Math.max(pos.y, heightAt(pos.x, pos.z))));
+    if (p.kind === 'booger') {
+      const s = SPELLS.booger;
+      if (hit) {
+        this.enemies.damage(hit, s.damage, 'physical');
+        hit.wet = Math.max(hit.wet, s.slow); // sticky: slows it down
+        this.enemies.push(hit, p.vel.clone().setY(0).setLength(3));
+      }
+      if (piece) this.D.damagePiece(piece, 1, p.vel.clone().setLength(2));
+      this.mist.emit(pos, { count: 40, color: 0xb0d84a, color2: 0x6a8a1a, alpha: 0.9, speed: 5, life: 0.7, size: 0.14, gravity: 12, grow: 0 });
+      this.mist.emit(pos, { count: 12, color: 0x9cc23a, alpha: 0.7, speed: 2.5, life: 0.5, size: 0.4, flat: true, grow: 1.2, drag: 3 });
+      sfx.splat();
+      return;
+    }
     if (p.kind === 'meteor') {
       const s = SPELLS.meteor;
       this.impact(pos, s.radius, s.damage, 16, { r: s.craterRadius, depth: s.craterDepth }, undefined, 'fire');

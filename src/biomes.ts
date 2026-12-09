@@ -8,9 +8,9 @@ import type { EnemyKind } from './enemies';
  * sky, light, weather, plants and monsters, and gets harder (and pays more) than the last.
  * Tune difficulty and rewards with hpMul / dmgMul / coinMul and the waves.
  */
-export type WildId = 'woods' | 'frost' | 'ember' | 'void';
+export type WildId = 'highlands' | 'woods' | 'frost' | 'ember' | 'void';
 export type WorldId = 'hub' | WildId;
-export const WILDS: WildId[] = ['woods', 'frost', 'ember', 'void'];
+export const WILDS: WildId[] = ['highlands', 'woods', 'frost', 'ember', 'void'];
 
 /** Which monster look each archetype (walker / floater / brute) wears in a world. */
 export type SkinId =
@@ -80,6 +80,8 @@ export interface WildDef {
   look: Look;
   terrain: TerrainSpec;
   liquid: Liquid;
+  /** Pond colours (shallow, deep) for water worlds; default is the village pond's. */
+  waterColors?: [number, number];
   /** Lakes of water / ice / lava / void: x, z, radius. */
   lakes: [number, number, number][];
   ambient: Ambient;
@@ -123,6 +125,76 @@ const lakeDist = (lakes: [number, number, number][], x: number, z: number) => {
 /** Thin bright lines (cracks / veins): 1 on the line, 0 away from it. */
 const ridged = (n: Noises['n1'], x: number, z: number, width: number) => smooth(1 - width, 1, 1 - Math.abs(fbm(n, x, z, 3) * 2));
 
+// ================================================================ 0. Sunlit Highlands
+// Wide open meadows, rolling hills, a raised plateau ringed by layered rock cliffs, a waterfall
+// pouring off it into a lake, and old ruins on the hilltops. Strong blue haze so far hills melt
+// into the sky.
+export const HIGH_LAKES: [number, number, number][] = [[0, -6, 12], [36, 30, 8]];
+/** 0 in the south … 1 up on the northern plateau. */
+export const plateauK = (x: number, z: number, n: Noises['n3']) => smooth(-19.5, -23, z + fbm(n, x * 0.04, 0.5, 2) * 7 - Math.abs(x) * 0.08);
+const HIGH_C = {
+  white: C(0xffffff), deep: C(0x3f8f3a), grass: C(0x79bd4a), gold: C(0xc8cf62), meadow: C(0x9ccf58), dirt: C(0xb59a6a), sand: C(0xd8c890), mud: C(0x55603a),
+};
+const highlands: WildDef = {
+  id: 'highlands',
+  name: 'Sunlit Highlands',
+  tagline: 'Endless meadows, cliffs of layered stone, a waterfall. Gloomlings graze the hills.',
+  tier: 1,
+  color: '#ffe680',
+  portal: [0xffe27a, 0x4ab0ff],
+  suggested: 'Human Hand',
+  liquid: 'water',
+  waterColors: [0x8fd4cc, 0x2f7fa0],
+  lakes: HIGH_LAKES,
+  ambient: 'fireflies',
+  skins: { blob: 'gloomling', wisp: 'wisp', brute: 'brute' },
+  waves: [{ goal: 8, population: 10 }, { goal: 11, population: 12 }, { goal: 14, population: 14 }],
+  hpMul: 1, dmgMul: 1, speedMul: 1, coinMul: 1, clearBonus: 120,
+  look: {
+    sky: { top: 0x3274d4, mid: 0x86bdf0, horizon: 0xe4f1fb, bottom: 0xc8dcee, sunGlow: 0xfff0c8 },
+    sunDir: [0.4, 0.55, 0.72], sunColor: 0xfff2d8, sunIntensity: 2.3, sunDisk: [1.8, 1.7, 1.4], sunSize: 13,
+    hemiSky: 0xd8ecff, hemiGround: 0xb0a07c, hemiIntensity: 1.05,
+    fog: 0xcfe2f2, fogNear: 60, fogFar: 320, exposure: 1.02, envIntensity: 0.9, bloom: 0.7,
+    clouds: { color: 0xffffff, emissive: 0x9aa4b4, sky: true },
+    underside: [0x8a7a5a, 0x6e6a7a, 0x4a4566],
+  },
+  terrain: {
+    seed: 7,
+    rockTint: 0x8a7a66,
+    strata: true,
+    height(x, z, { n1, n2, n3 }) {
+      // Long rolling hills
+      let h = fbm(n1, x * 0.014, z * 0.014, 4) * 11 + fbm(n2, x * 0.05, z * 0.05, 3) * 1.4;
+      // Flat-topped mesas with sheer sides, scattered over the meadows
+      const mesa = fbm(n3, x * 0.03 + 7, z * 0.03 - 3, 3);
+      h += smooth(0.17, 0.19, mesa) * 7;
+      // The northern plateau
+      const pk = plateauK(x, z, n3);
+      h = lerp(h, 14 + fbm(n2, x * 0.03, z * 0.03, 3) * 3, pk);
+      h = shape(h, x, z, 9 + 8 * fbm(n3, x * 0.03, z * 0.03, 2));
+      return lerp(h, -3, lakeK(HIGH_LAKES, x, z));
+    },
+    color(x, z, y, slope, { n2, n3 }, c) {
+      const n = 0.5 + 0.9 * fbm(n2, x * 0.035, z * 0.035, 3);
+      c.copy(HIGH_C.deep).lerp(HIGH_C.grass, clamp01(n));
+      // Big painted patches of golden and light-green meadow
+      c.lerp(HIGH_C.gold, smooth(0.15, 0.4, fbm(n3, x * 0.022 + 4, z * 0.022, 3)) * 0.55);
+      c.lerp(HIGH_C.meadow, smooth(0.1, 0.35, fbm(n2, x * 0.05 + 9, z * 0.05, 2)) * 0.35);
+      const ld = lakeDist(HIGH_LAKES, x, z);
+      c.lerp(HIGH_C.sand, 1 - smooth(-1.5, 1.8, ld));
+      if (y < WATER_LEVEL) c.lerp(HIGH_C.mud, 0.7);
+      // Cliffs: neutral here, so the shader's layered rock shows in its own colours
+      c.lerp(HIGH_C.white, smooth(0.7, 1.3, slope));
+    },
+    grass(x, z, y) {
+      const ld = lakeDist(HIGH_LAKES, x, z);
+      let density = y < WATER_LEVEL + 0.15 ? 0 : smooth(-0.5, 1.5, ld);
+      density *= smooth(3, 6, Math.hypot(x - WILD_START.x, z - WILD_PORTAL.y));
+      return { density, height: 1.25 + 0.45 * Math.sin(x * 0.07) * Math.cos(z * 0.06), bareSlope: 1.1 };
+    },
+  },
+};
+
 // ================================================================ 1. Whisperwood
 const WOODS_LAKES: [number, number, number][] = [[18, -14, 14]];
 const woodsGrove = (x: number, z: number) => 0.5 + 0.5 * Math.sin(x * 0.07 + 1.3) * Math.cos(z * 0.06 - 0.4) + 0.25 * Math.sin(x * 0.17 + z * 0.13);
@@ -147,7 +219,7 @@ const woods: WildDef = {
     sky: { top: 0x3b6fb8, mid: 0x9cc4e8, horizon: 0xffd9a0, bottom: 0x9fb8c8, sunGlow: 0xffc080 },
     sunDir: [0.6, 0.32, -0.55], sunColor: 0xffd29a, sunIntensity: 2.2, sunDisk: [1.8, 1.45, 0.9], sunSize: 15,
     hemiSky: 0xcfe6ff, hemiGround: 0x5a6a3a, hemiIntensity: 0.95,
-    fog: 0xbcd0c4, fogNear: 40, fogFar: 230, exposure: 1, envIntensity: 0.85, bloom: 0.75,
+    fog: 0xb6cbe0, fogNear: 45, fogFar: 240, exposure: 1, envIntensity: 0.85, bloom: 0.75,
     clouds: { color: 0xffffff, emissive: 0x8d929c, sky: true },
     underside: [0x6d5a40, 0x5a5a68, 0x3d3a52],
   },
@@ -365,7 +437,7 @@ const voidWorld: WildDef = {
   },
 };
 
-export const WILD_DEFS: Record<WildId, WildDef> = { woods, frost, ember, void: voidWorld };
+export const WILD_DEFS: Record<WildId, WildDef> = { highlands, woods, frost, ember, void: voidWorld };
 
 /** Is this point in a lava lake/river (ember) or a void rift? Used for hurting the player. */
 export function hazardAt(def: WildDef | null, x: number, z: number, groundY: number): boolean {

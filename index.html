@@ -115,13 +115,18 @@
           <button id="shopClose" title="Leave (E / Esc)">✕</button>
         </div>
         <p class="tag" id="shopQuote">"Fine hands, barely used. Bring coins, take power."</p>
+        <div id="shopHandHelp" class="handhelp hidden">
+          <div class="pinchdemo"><i class="t"></i><i class="f"></i></div>
+          <div><b>To click with your hand:</b> move your hand to put the ring on a card, then <b>touch your thumb and index fingertip together</b> 🤏 and let go. <b>Make a fist ✊</b> to leave the shop.</div>
+        </div>
         <h3>Hands</h3>
         <div id="shopHands" class="cards"></div>
         <h3>Upgrades</h3>
         <div id="shopUps" class="cards ups"></div>
-        <p class="status">Click to buy · E or Esc to leave · With the hand camera: point ☝️ at a card and pinch 🤏</p>
+        <div class="buttons"><button id="shopLeave">Leave the shop</button></div>
+        <p class="status">Click to buy · E or Esc to leave</p>
       </div>
-      <div id="handCursor" class="hidden"></div>
+      <div id="handCursor" class="hidden"><span>🤏 pinch to click</span></div>
     </div>
 
     <div id="fade" class="hidden"><div><h1 id="fadeTitle"></h1><p id="fadeSub"></p></div></div>

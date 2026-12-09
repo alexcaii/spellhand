@@ -88,7 +88,7 @@ export const ELEMENT_INFO: Record<Element, ElementInfo> = {
 };
 
 /** Bolt cooldown per element (seconds). */
-export const BOLT_COOLDOWN: Record<Element, number> = { fire: 0.25, ice: 0.35, water: 0.1, wind: 0.45 };
+export const BOLT_COOLDOWN: Record<Element, number> = { fire: 0.55, ice: 0.65, water: 0.4, wind: 0.75 };
 /** Strike (peace sign) cooldown per element. */
 export const STRIKE_COOLDOWN: Record<Element, number> = { fire: 1.1, ice: 1.2, water: 1.2, wind: 1.0 };
 

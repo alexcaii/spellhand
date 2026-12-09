@@ -209,10 +209,11 @@ export class Hud {
     el.classList.add('cast');
   }
 
-  setGesture(g: Gesture, usingHand: boolean, cameraOn: boolean) {
+  /** `note` overrides the label (e.g. while picking your nose). */
+  setGesture(g: Gesture, usingHand: boolean, cameraOn: boolean, note: string | null = null) {
     if (!cameraOn) return;
-    this.label.textContent = usingHand ? GESTURE_TEXT[g] : 'Show your hand to the camera';
-    this.label.style.color = usingHand ? GESTURE_COLOR[g] : '#ffd0d0';
+    this.label.textContent = note ?? (usingHand ? GESTURE_TEXT[g] : 'Show your hand to the camera');
+    this.label.style.color = note ? '#9dff6a' : usingHand ? GESTURE_COLOR[g] : '#ffd0d0';
   }
 
   setReticle(x: number, y: number, locked: boolean, charge: number, color: string, visible: boolean) {
@@ -263,7 +264,7 @@ export class Hud {
   setMode(camera: boolean) {
     this.cam.classList.toggle('hidden', !camera);
     this.hint.textContent = camera
-      ? 'WASD move · Space jump · Palm left/right of your centre = turn · Raise/lower hand = target near/far · 3 fingers = next element · C = re-centre · 🤏 pinch & draw runes · ✋ hold at the shop to trade'
-      : 'WASD move · Space jump · Mouse look · 1–4 / wheel = element · Click = bolt · Right-click = strike · Hold R / middle mouse = big spell · Right-drag = draw a rune · E = shop';
+      ? 'WASD move · Space jump · Palm left/right of your centre = turn · Raise/lower hand = target near/far · 3 fingers = next element · C = re-centre · 🤏 pinch & draw runes · ✋ hold at the shop to trade · 👃 pick your nose, then flick'
+      : 'WASD move · Space jump · Mouse look · 1–4 / wheel = element · Click = bolt · Right-click = strike · Hold R / middle mouse = big spell · Right-drag = draw a rune · E = shop · B = pick your nose';
   }
 }
