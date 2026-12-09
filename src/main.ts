@@ -6,7 +6,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { VignetteShader } from 'three/examples/jsm/shaders/VignetteShader.js';
 import './style.css';
-import { applyArtStyle, GradeShader, GRADE, ART, PaintShader, PAINT } from './artstyle';
+import { applyArtStyle, GradeShader, ART, PaintShader, PAINT } from './artstyle';
 // The painted look has to be in place before any material is compiled
 applyArtStyle();
 import { shards, warmupObjects } from './fxkit';
@@ -74,9 +74,6 @@ let D = world.destructibles;
 const pmrem = new THREE.PMREMGenerator(renderer);
 let envRT: THREE.WebGLRenderTarget | null = null;
 const composer = new EffectComposer(renderer);
-// Anti-aliasing: the renderer's own antialias doesn't apply to post-processing buffers, so the
-// buffers get 4x multisampling (smooth edges on far trees, grass and hills instead of shimmer)
-composer.renderTarget1.samples = composer.renderTarget2.samples = 4;
 const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.05, 1200);
 camera.rotation.order = 'YXZ';
 composer.addPass(new RenderPass(scene, camera));
@@ -94,14 +91,10 @@ composer.addPass(new OutputPass());
 const paintPass = new ShaderPass(PaintShader);
 paintPass.enabled = PAINT.enabled && qualityLevel === 'high';
 composer.addPass(paintPass);
-// Screen filters (colour grade, dark corners): off, the picture is shown as rendered
-const gradePass = new ShaderPass(GradeShader);
-gradePass.enabled = GRADE.enabled;
-composer.addPass(gradePass);
+composer.addPass(new ShaderPass(GradeShader));
 const vignette = new ShaderPass(VignetteShader);
 vignette.uniforms.offset.value = 0.95;
 vignette.uniforms.darkness.value = 1.05;
-vignette.enabled = GRADE.enabled;
 composer.addPass(vignette);
 
 /** Dress the scene for the current world: fog, sky light, sun, reflections, glow. */

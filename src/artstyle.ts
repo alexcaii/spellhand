@@ -39,10 +39,9 @@ float paintLight(float nl) {
 
 /**
  * Final colour grade (runs after tone mapping): a little richer colour, shadows lifted toward a
- * cool blue and highlights warmed, like a painted landscape. enabled: off (no screen filters);
- * it also switches the dark-corner vignette in main.ts.
+ * cool blue and highlights warmed, like a painted landscape.
  */
-export const GRADE = { enabled: false, saturation: 1.14, shadowTint: [0.035, 0.05, 0.09] as [number, number, number], warm: 0.05, contrast: 1.04 };
+export const GRADE = { saturation: 1.14, shadowTint: [0.035, 0.05, 0.09] as [number, number, number], warm: 0.05, contrast: 1.04 };
 
 export const GradeShader = {
   uniforms: {

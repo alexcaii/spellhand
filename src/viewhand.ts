@@ -650,8 +650,6 @@ export class ViewHand {
   private poseName = 'relaxed';
   private poseBlend: PoseAngles = POSES.relaxed.map((r) => [...r]);
   private recoil = 0;
-  /** The camera's view matrix when the hand was last placed (the hand is glued to that view). */
-  private readonly viewOf = new THREE.Matrix4();
   private lean = 0;
   private readonly anchor = new THREE.Vector3();
   private anchored = false;
@@ -776,7 +774,6 @@ export class ViewHand {
 
     this.recoil = Math.max(0, this.recoil - dt * 6);
     this.holder.quaternion.setFromRotationMatrix(camera.matrixWorld);
-    this.viewOf.copy(camera.matrixWorldInverse);
     this.holder.scale.setScalar(VIEW_HAND.scale);
     if (joints) {
       // Your real hand: put the on-screen palm where your palm is, a little below the aiming
@@ -865,13 +862,10 @@ export class ViewHand {
    */
   pointingAt(camera: THREE.Camera, out: THREE.Vector2, reach = VIEW_HAND.pointReach) {
     if (!this.model || !this.holder.visible) return false;
-    // Measured in view space with the view the hand was placed in: the hand is placed once per
-    // frame, after aiming, so using this frame's camera would put the point a frame behind the
-    // hand (well off to the side while you turn)
-    const tip = this.model.indexTip(new THREE.Vector3()).applyMatrix4(this.viewOf);
-    const knuckle = this.model.bones[6].getWorldPosition(new THREE.Vector3()).applyMatrix4(this.viewOf);
+    const tip = this.model.indexTip(new THREE.Vector3());
+    const knuckle = this.model.bones[6].getWorldPosition(new THREE.Vector3());
     const dir = tip.clone().sub(knuckle).normalize();
-    const p = tip.addScaledVector(dir, reach).applyMatrix4(camera.projectionMatrix);
+    const p = tip.addScaledVector(dir, reach).project(camera);
     if (p.z > 1) return false;
     out.set(p.x * 0.5 + 0.5, -p.y * 0.5 + 0.5);
     return true;
