@@ -52,6 +52,12 @@ const KEY = 'spellhand.save.v3';
 export const START_COINS = 9999;
 /** Worlds open from the start (0 = only the first; 4 = all of them). 4 while testing; set to 0 for the real game. */
 export const START_CLEARED = 4;
+/**
+ * Test mode: coins never run out (they top back up to START_COINS after every purchase, and on
+ * load for old saves) and every world is open. Set false (and the two values above to 0) for the
+ * real game.
+ */
+export const TEST_MODE = true;
 
 export function freshSave(): Save {
   return { coins: START_COINS, hand: 'human', owned: ['human'], up: { power: 0, vitality: 0, haste: 0, greed: 0 }, cleared: START_CLEARED, kills: 0, trips: 0 };
@@ -73,10 +79,12 @@ export function loadSave(): Save {
   } catch {
     /* no storage: start fresh */
   }
+  if (TEST_MODE) s.coins = Math.max(s.coins, START_COINS);
   return s;
 }
 
 export function writeSave(s: Save) {
+  if (TEST_MODE) s.coins = Math.max(s.coins, START_COINS);
   try {
     localStorage.setItem(KEY, JSON.stringify(s));
   } catch {
